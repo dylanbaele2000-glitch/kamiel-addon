@@ -4377,8 +4377,9 @@ async def fully_cmd(cmd, **extra):
 
 async def frozen_guard_loop():
     """From outside: the picture on the tablet may never stand still while its screen is on. The tablet reports every 30 s
-    how many frames it drew. No report for 2.5 minutes, or a report that it hasn't drawn for a minute while visible,
-    and Fully says the screen is on: then Fully loads the page again. At most once every 10 minutes."""
+    how many frames it drew. No report for 2 minutes (+45 s grace) and Fully says the screen is on: Fully restarts.
+    A report that it hasn't drawn for a minute while visible: Fully loads the page again (restarts if that happened
+    in the last half hour). At most once every 4 minutes."""
     last_fix, last_frames, same_t = 0, None, 0
     while True:
         await asyncio.sleep(30)
@@ -4386,7 +4387,7 @@ async def frozen_guard_loop():
             if not (load_db()["settings"].get("motion") or {}).get("fully_pw") or not TABLET["seen"]:
                 continue
             i, now = TABLET["info"], time.time()
-            silent = now - TABLET["seen"] > 150
+            silent = now - TABLET["seen"] > 120
             fr = i.get("frames")
             if fr is not None and fr == last_frames and not i.get("hidden"):
                 same_t = same_t or now
@@ -4394,7 +4395,7 @@ async def frozen_guard_loop():
                 same_t = 0
             last_frames = fr
             stuck = (i.get("still") or 0) > 60 and not i.get("hidden") and i.get("screen") is not False
-            if not (silent or stuck or (same_t and now - same_t > 90)) or now - last_fix < 600:
+            if not (silent or stuck or (same_t and now - same_t > 90)) or now - last_fix < 240:
                 continue
             info, err = await fully_cmd("deviceInfo")
             if info is None:
@@ -4406,7 +4407,9 @@ async def frozen_guard_loop():
                 await asyncio.sleep(45)
                 if time.time() - TABLET["seen"] < 60:
                     continue
-            again = now - last_fix < 1800   # it was frozen half an hour ago too: reloading the page wasn't enough, restart Fully
+            # a tablet that doesn't report at all has a browser that stopped (30 nov: loading the page again didn't help, twice;
+            # restarting Fully did). Not drawing while reporting: first try the page. Frozen again within half an hour: restart Fully.
+            again = silent or now - last_fix < 1800
             last_fix = now; same_t = 0
             why = "de tablet meldde zich al " + str(int((now - TABLET["seen"]) // 60)) + " min niet" if silent else "er werd niet meer getekend"
             r, err = await fully_cmd("restartApp" if again else "loadStartURL")

@@ -1701,12 +1701,19 @@ function reloadWhenOnline(delay) {
     location.reload();
   }, delay);
 }
+/* 30 nov: a whole new page right after waking up was too much for the tablet's browser (after a long sleep it is short of memory):
+   the fresh page stopped after a minute, and loading it again via Fully didn't help either, only restarting Fully did.
+   So waking up no longer loads the page again: the drawing surfaces are made new (that is what the stuck picture of 28 oct needed),
+   and the page itself carries on. Is it really stuck, then the watchdog below steps in. */
+function freshen() {
+  cv.width = cv.width; wc.width = W; wc.height = H; cc.width = W; cc.height = H;
+  lastOk = Date.now(); watchT = Date.now();
+}
 function woke() {
   const off = offSince ? Date.now() - offSince : 0; offSince = 0;
   if (off < 300000 || Date.now() - wokeT < 30000) return; wokeT = Date.now();
-  tlog('tablet', `Scherm terug aan na ${Math.round(off / 60000)} min: het beeld wordt vers opgebouwd.`);
-  try { saveScene('wakker'); } catch (e) { }
-  reloadWhenOnline(1200);
+  tlog('tablet', `Scherm terug aan na ${Math.round(off / 60000)} min: het beeld wordt ververst.`);
+  try { freshen(); } catch (e) { }
 }
 window.__kamielScreenOff = () => { offSince = offSince || Date.now(); };
 window.__kamielScreenOn = () => woke();
@@ -2906,6 +2913,11 @@ setInterval(() => {
   let prev = 0; try { prev = +localStorage.getItem('kamiel-stilstand') || 0; } catch (e) { }
   if (Date.now() - prev < 180000) return;
   try { localStorage.setItem('kamiel-stilstand', String(Date.now())); } catch (e) { }
+  if (Date.now() - prev < 15 * 60000 && FK()) {   // stuck again soon after a reload: the browser itself needs a fresh start
+    tlog('tablet', `Het beeld stond weer ${Math.round(still)} s stil, kort na een herstart: Kamiel herstart Fully Kiosk.`);
+    try { saveScene && saveScene('stilstand'); } catch (e) { }
+    setTimeout(() => fk(f => f.restartApp()), 1500); return;
+  }
   tlog('tablet', `Het beeld stond ${Math.round(still)} s stil (${Date.now() - lastTry > 15000 ? 'de browser tekende niet meer' : 'tekenen mislukte'}): de pagina begint opnieuw.`);
   try { saveScene && saveScene('stilstand'); } catch (e) { }
   reloadWhenOnline(600);
