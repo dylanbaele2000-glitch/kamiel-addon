@@ -222,6 +222,8 @@ details.fold[open]>summary::before{transform:rotate(90deg)}
 details.fold>summary small{font:400 13px var(--f-ui);color:var(--muted)}
 details.fold>.inner{display:flex;flex-direction:column;gap:12px;padding:6px 0 4px}
 details.fold.sub{margin-top:6px;border-top:1px dashed var(--line)}
+.card h3.sub{font-size:15px;margin:20px 0 6px;padding-top:12px;border-top:1px dashed var(--line)}
+#cardDoor textarea{min-height:80px;resize:vertical;font:14px var(--f-ui);text-transform:none}
 details.fold.sub>summary{font-size:15px}
 .tstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
 .tst{display:grid;grid-template-columns:1.6em minmax(0,1fr);gap:2px 8px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--bg);font-size:14px}
@@ -466,6 +468,54 @@ details.fold.sub>summary{font-size:15px}
       <label class="sw"><input type="checkbox" id="dbTg"><span><b>Ook een berichtje via Telegram</b><span>"🔔 Er werd aangebeld", met de foto erbij (als er een camera is).</span></span></label>
       <label class="sw"><input type="checkbox" id="dbKeep"><span><b>De foto's bewaren in het album</b><span>Dan komen ze later ook in de gewone fotokaders. Anders blijven alleen de laatste tien en verdwijnen ze uit het album.</span></span></label>
       <div class="row"><button type="button" class="primary" id="dbSave">Opslaan</button><button type="button" id="dbTest">Test: doe alsof er gebeld wordt</button><span class="status" id="dbStatus" role="status"></span></div>
+    </div>
+
+    <div class="card" id="cardDoor">
+      <h2>🚪 Voordeur</h2>
+      <p class="hint">Met een deursensor op de voordeur (bv. de IKEA-deursensor via Matter) kan Kamiel je laten weten als de deur blijft openstaan, merkt hij dat er iemand thuiskomt, gaat hij 's nachts slaapwandelen als de deur opengaat, en waait er bij elke opening een windvlaag door zijn wereld.</p>
+      <details class="guide">
+        <summary>Hoe stel ik dit in?</summary>
+        <ol class="steps">
+          <li><b>Zoek de sensor.</b> Open in Home Assistant het apparaat van de deursensor. Je zoekt een entiteit die begint met <code>binary_sensor.</code>, bijvoorbeeld <code>binary_sensor.voordeur_opening</code> of <code>…_deur</code>. Open de deur: hij springt op <i>open</i>.</li>
+          <li><b>Vul hem hieronder in</b>, zet "Voordeur aan" aan en klik op <b>Opslaan</b>. Naast de knop zie je dan of Kamiel de deur ziet (open of dicht).</li>
+          <li><b>Probeer het</b> met de testknoppen. "Thuiskomen" doet het hele verhaal na, maar het scherm gaat al na 30 seconden weer uit.</li>
+        </ol>
+        <p class="hint"><b>Thuiskomen</b> werkt met de gsm's die je bij <i>Camera van de tablet → Wie is er thuis</i> invulde: is er niemand thuis en gaat de deur open, dan gaat het scherm aan. Komt er binnen de ingestelde tijd geen gsm op het thuisnetwerk, dan gaat het weer uit en krijg je een bericht. Voor de foto van de tablet moet in Fully de bewegingsdetectie aan staan (dan mag Fully de camera gebruiken) en het Fully-wachtwoord ingevuld zijn.</p>
+      </details>
+      <label class="sw"><input type="checkbox" id="drOn"><span><b>Voordeur aan</b><span>Zonder dit vinkje doet Kamiel niets met de deur.</span></span></label>
+      <div class="settings">
+        <label class="field" for="drEnt">De deursensor
+          <span>Een <code>binary_sensor.</code>. Begin te typen om te zoeken.</span>
+          <input type="text" id="drEnt" list="entList" placeholder="bv. binary_sensor.voordeur" autocomplete="off"></label>
+      </div>
+      <h3 class="sub">Deur blijft openstaan</h3>
+      <label class="sw"><input type="checkbox" id="drTg"><span><b>Berichtje via Telegram</b><span>Naar iedereen die met Kamiel gekoppeld is. Gaat de deur daarna dicht, dan laat hij dat ook weten.</span></span></label>
+      <div class="settings">
+        <label class="field" for="drOpen">Eerste bericht na (minuten)<input type="number" id="drOpen" min="1" max="120"></label>
+        <label class="field" for="drRep">Daarna opnieuw om de (minuten)<span>0 = maar één bericht.</span><input type="number" id="drRep" min="0" max="240"></label>
+        <label class="field" for="drCold">"Koud"-berichten onder (°C)<span>Buitentemperatuur van je weerdienst.</span><input type="number" id="drCold" min="-20" max="30"></label>
+      </div>
+      <label class="field" for="drTexts">Eigen berichten (één per regel)
+        <span>Leeg = Kamiels eigen berichten. Schrijf <code>{min}</code> waar het aantal minuten moet komen, <code>{temp}</code> voor de buitentemperatuur.</span>
+        <textarea id="drTexts" rows="3" placeholder="Hallo! Ik wou jullie effe laten weten dat de voordeur al {min} minuten openstaat"></textarea></label>
+      <label class="field" for="drTextsCold">Eigen berichten als het koud is
+        <textarea id="drTextsCold" rows="3" placeholder="Het is hier relatief koud aan het worden, de deur staat al {min} minuten open"></textarea></label>
+      <h3 class="sub">Thuiskomen</h3>
+      <label class="sw"><input type="checkbox" id="drArrive"><span><b>Deur open terwijl niemand thuis is: scherm aan</b><span>Wifi en Snoet komen links in de wereld blaffen. Komt er geen gsm thuis, dan gaat het scherm weer uit en krijg je een bericht.</span></span></label>
+      <div class="settings">
+        <label class="field" for="drArriveMin">Wachten op een gsm (minuten)<input type="number" id="drArriveMin" min="1" max="15"></label>
+      </div>
+      <label class="sw"><input type="checkbox" id="drPhotoBell"><span><b>Foto van de deurbel meesturen</b><span>De camera die bij Deurbel gekozen is (als er een is).</span></span></label>
+      <label class="sw"><input type="checkbox" id="drPhotoTab"><span><b>Foto van de camera van de tablet meesturen</b><span>Via Fully (als dat lukt).</span></span></label>
+      <h3 class="sub">'s Nachts</h3>
+      <label class="sw"><input type="checkbox" id="drNight"><span><b>Slaapwandelen</b><span>Gaat de deur open tijdens de rusttijd terwijl het scherm uit is, dan wordt Kamiel slaperig wakker en slaapwandelt hij als een zombie rond. Daarna gaat hij terug in bed en gaat het scherm weer uit.</span></span></label>
+      <div class="settings">
+        <label class="field" for="drNightMin">Hoe lang (minuten)<input type="number" id="drNightMin" min="2" max="60"></label>
+      </div>
+      <h3 class="sub">Tochtwind</h3>
+      <label class="sw"><input type="checkbox" id="drDraft"><span><b>Windvlaag bij elke opening</b><span>Blaadjes waaien van links door de wereld, Kamiels wol waait op, en draagt Heidi haar kroontje, dan vliegt dat weg. Alleen als de deur opengaat.</span></span></label>
+      <div class="row"><button type="button" class="primary" id="drSave">Opslaan</button><span class="status" id="drStatus" role="status"></span></div>
+      <div class="row"><button type="button" data-drtest="bericht">Test: bericht</button><button type="button" data-drtest="thuis">Test: thuiskomen</button><button type="button" data-drtest="nacht">Test: slaapwandelen</button><button type="button" data-drtest="wind">Test: windvlaag</button><button type="button" data-drtest="foto">Test: foto's</button></div>
     </div>
 
     <div class="card" id="cardRules">
@@ -1819,6 +1869,33 @@ $('dbTest').addEventListener('click', async () => {
   const r = await fetch('api/rule-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doorbell: true, actions: [] }) });
   status($('dbStatus'), r.ok ? 'Ding dong! Kijk op de tablet (binnen een paar seconden).' : 'Testen lukte niet.', r.ok ? 'ok' : 'err');
 });
+const drLines = (id) => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
+const drBody = () => ({ door: { on: $('drOn').checked, entity: $('drEnt').value.trim(), telegram: $('drTg').checked, open_min: +$('drOpen').value || 3,
+  repeat_min: Math.max(0, +$('drRep').value || 0), cold: $('drCold').value === '' ? 12 : +$('drCold').value, texts: drLines('drTexts'), texts_cold: drLines('drTextsCold'),
+  arrive: $('drArrive').checked, arrive_min: +$('drArriveMin').value || 2, photo_bell: $('drPhotoBell').checked, photo_tablet: $('drPhotoTab').checked,
+  night: $('drNight').checked, night_min: +$('drNightMin').value || 20, draft: $('drDraft').checked } });
+async function drSaveNow() {
+  const b = drBody();
+  if (b.door.on && !b.door.entity) { status($('drStatus'), 'Kies eerst de deursensor.', 'err'); return false; }
+  const r = await fetch('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  if (!r.ok) { status($('drStatus'), 'Opslaan mislukt.', 'err'); return false; }
+  return true;
+}
+$('drSave').addEventListener('click', async () => {
+  if (!await drSaveNow()) return;
+  let j = {}; try { j = await (await fetch('api/door-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json(); } catch (e) { }
+  const st = { on: 'open', open: 'open', off: 'dicht', closed: 'dicht' }[String(j.state || '').toLowerCase()];
+  status($('drStatus'), 'Bewaard.' + ($('drOn').checked ? (st ? ` Kamiel ziet de deur: ${st}.` : ' Kamiel kan de sensor (nog) niet lezen: klopt de naam?') : ' De voordeur staat uit.'), st || !$('drOn').checked ? 'ok' : 'err');
+});
+document.querySelectorAll('[data-drtest]').forEach(btn => btn.addEventListener('click', async () => {
+  if (!await drSaveNow()) return;
+  const what = btn.dataset.drtest;
+  let j = {}; try { j = await (await fetch('api/door-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what }) })).json(); } catch (e) { }
+  const msg = { bericht: 'Verstuurd: kijk op Telegram.', thuis: 'Het scherm gaat aan en Wifi en Snoet komen blaffen; na 30 seconden gaat het scherm weer uit (zonder bericht).',
+    nacht: 'Kamiel gaat slaapwandelen (zo lang als hierboven ingesteld).', wind: 'Er waait een windvlaag door de wereld.',
+    foto: j.bell || j.tablet ? `Verstuurd: ${[j.bell ? 'deurbel' : '', j.tablet ? 'tablet' : ''].filter(Boolean).join(' en ')}.` : 'Geen foto gekregen: is er een deurbelcamera, staat de bewegingsdetectie in Fully aan en is het Fully-wachtwoord ingevuld?' }[what];
+  status($('drStatus'), msg, what === 'foto' && !(j.bell || j.tablet) ? 'err' : 'ok');
+}));
 $('mSave').addEventListener('click', async () => {
   const b = { night_start: $('sNightStart').value || '22:00', night_end: $('sNightEnd').value || '06:00', motion: { on: $('mOn').checked, look: $('mLook').checked, wake: $('mWake').checked, screen_off: $('mOff').value, off_after: +$('mAfter').value || 10, entity: $('mEnt').value,
     away_off: $('mAway').checked, phones: readPhones(), motion_counts: $('mMotionHome').checked, away_entities: [...document.querySelectorAll('.awayEnt')].map(e => e.value).filter(Boolean), home_wifi: $('mWifi').value,
@@ -1940,6 +2017,10 @@ async function renderHuis() {
   $('dbOn').checked = !!D.on; $('dbTrigger').value = D.trigger || ''; $('dbMode').value = D.mode || 'auto';
   $('dbCam').innerHTML = entOpts(['camera'], D.camera || '', 'Geen camera'); $('dbMin').value = D.minutes || 10;
   $('dbPets').checked = D.pets !== false; $('dbTg').checked = D.telegram !== false; $('dbKeep').checked = !!D.keep;
+  { const R = s.door || {}; $('drOn').checked = !!R.on; $('drEnt').value = R.entity || ''; $('drTg').checked = R.telegram !== false; $('drOpen').value = R.open_min || 3;
+    $('drRep').value = R.repeat_min === undefined ? 10 : R.repeat_min; $('drCold').value = R.cold === undefined ? 12 : R.cold; $('drTexts').value = (R.texts || []).join('\n'); $('drTextsCold').value = (R.texts_cold || []).join('\n');
+    $('drArrive').checked = R.arrive !== false; $('drArriveMin').value = R.arrive_min || 2; $('drPhotoBell').checked = R.photo_bell !== false; $('drPhotoTab').checked = R.photo_tablet !== false;
+    $('drNight').checked = R.night !== false; $('drNightMin').value = R.night_min || 20; $('drDraft').checked = R.draft !== false; }
   $('sNightStart').value = s.night_start || '22:00'; $('sNightEnd').value = s.night_end || '06:00';
   $('mAway').checked = !!M.away_off; $('mToHa').checked = M.to_ha !== false; $('mPw').value = M.fully_pw || '';
   const aw = (M.away_entities && M.away_entities.length) ? M.away_entities : [M.away_entity || 'zone.home'];

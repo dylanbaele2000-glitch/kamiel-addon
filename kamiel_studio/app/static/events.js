@@ -81,6 +81,8 @@
     { id: 'telescoop', name: 'Kamiel kijkt door zijn telescoop (tik op de maan)', cat: 'intern' },
     { id: 'bedtijd', name: 'Kamiels slaapritueel (voor de nachtrust)', cat: 'intern' },
     { id: 'opstaan', name: 'Kamiel staat op (na de nachtrust)', cat: 'intern' },
+    { id: 'deurblaf', name: 'De voordeur gaat open (niemand thuis): Wifi en Snoet blaffen', cat: 'intern' },
+    { id: 'slaapwandel', name: "De voordeur gaat 's nachts open: Kamiel slaapwandelt", cat: 'intern' },
     { id: 'dansfeest', name: 'Dansfeest: iedereen danst op het nummer', cat: 'muziek' },
     { id: 'heidiwraak', name: 'Heidi’s wraak: ze kaapt het scherm', cat: 'verhaal' },
     { id: 'ufo', name: 'Dobby wordt ontvoerd door een ufo', cat: 'verhaal' },
@@ -2165,6 +2167,73 @@
         kam.eyes = 'blij'; emote(rnd() < .5 ? 'heart' : '!', 1.6); yield* wait(1.8); kam.eyes = '';
         yield* walkTo(0, 70);
       } },
+      // the front door opened while nobody was home: Wifi and Snoet race to the left (the door) and bark, then wait there
+      deurblaf: { run: function* () {
+        const side = -1, asleep = A.bed && (A.bed.mode === 'slaapt' || A.bed.mode === 'slaapwandel');
+        if (!asleep) { kam.eyes = 'groot'; emote('!', 1.4); kam.face = side; }
+        const a = pet('wifi', -side), b = pet('snoet', -side);
+        const bark = function* (p, n, h) { for (let k = 0; k < n; k++) { yield* petJump(p, h, .26); emote('burst', .45, p); yield* wait(.22); } };
+        yield* par(
+          (function* () { yield* petTo(a, 80, PET.wifi.run * 1.6); a.face = side; yield* bark(a, 5, 16); })(),
+          (function* () { yield* wait(.4); yield* petTo(b, 150, PET.snoet.run * 1.6); b.face = side; yield* bark(b, 6, 12); })(),
+          (function* () { if (asleep) return; yield* walkTo(-120, 80); kam.face = side; kam.head = .08; emote('?', 2); })());
+        // then they sit by the door, ears up, now and then another bark
+        hold(a, 'sit'); hold(b, 'sit');
+        for (let k = 0; k < 6; k++) { yield* wait(1.6 + rnd() * 1.4); const p = rnd() < .5 ? a : b; hold(p, null); yield* bark(p, 2, 10); hold(p, 'sit'); }
+        if (!asleep) { kam.head = 0; kam.eyes = ''; emote('dots', 1.6); yield* wait(1.6); }
+        hold(a, null); hold(b, null);
+        yield* par(petLeave(a, 1, PET.wifi.run), (function* () { yield* wait(.4); yield* petLeave(b, 1, PET.snoet.run); })(), asleep ? wait(0) : walkTo(0, 60));
+      } },
+      // the front door opened in the night: Kamiel wakes up (slaapmuts, pyjama), yawns, and sleepwalks like a zombie;
+      // after a while (Studio, standard 20 min) he goes back to bed
+      slaapwandel: { max: 3700, run: function* () {
+        const B = A.bed, total = Math.max(60, (A.sleepwalkMin ? A.sleepwalkMin() : 20) * 60), t0 = cur.t;
+        const inHouse = !!(B && B.mode === 'slaapt' && B.house !== null);
+        const G = B && B.geom ? B.geom() : { HX: 330, DOOR: 266, SPOT: 95 };
+        const HX = inHouse ? B.house - A.cam() : 0, DOOR = HX - (G.HX - G.DOOR);
+        A.log && A.log('event', "De voordeur ging 's nachts open: Kamiel slaapwandelt.");
+        withOutfit(['slaapmuts', 'pyjama']);
+        if (inHouse) {
+          B.mode = 'slaapwandel'; B.zzz = 0; kam.hide = true;
+          yield* tween(1.2, p => { B.light = p; }); yield* wait(1.5);
+          yield* tween(1, p => { B.door = ez(p); });
+          kam.hide = false; kam.eyes = 'dicht'; kam.x = DOOR + 18; kam.face = -1;
+          yield* tween(1.8, p => { kam.alpha = p; kam.s = .85 + .15 * p; kam.x = DOOR + 18 - 30 * p; });
+          yield* tween(1, p => { B.door = 1 - ez(p); B.light = 1 - p * .6; });
+        } else { kam.eyes = 'dicht'; emote('!', 1); yield* wait(1); }
+        // still half asleep: a big yawn
+        kam.eyes = 'dicht'; kam.head = -.16; kam.mouth = .85; yield* wait(1.8); kam.mouth = 0; kam.head = 0; emote('zzz', 3); yield* wait(2);
+        // like a zombie: eyes shut, head forward and down, stiff and slow, swaying
+        const zombieTo = function* (tx) {
+          const dur = Math.max(.5, Math.abs(tx - kam.x) / 20), ph = rnd() * 6;
+          yield* par(walkTo(tx, 20, 3), tween(dur, p => { const q = p * dur; kam.head = .24 + Math.sin(q * 2.1 + ph) * .05; kam.r = Math.sin(q * 1.3 + ph) * .045; }));
+          kam.r = 0;
+        };
+        let d = rnd() < .5 ? -1 : 1;
+        while (cur.t - t0 < total - 45) {
+          const tx = clamp(kam.x + d * (110 + rnd() * 220), -W / 2 + 110, W / 2 - 110);
+          if (Math.abs(tx - kam.x) < 40) { d = -d; continue; }
+          yield* zombieTo(tx);
+          const r0 = rnd();
+          if (r0 < .3) { emote('zzz', 3); yield* tween(3, p => { kam.head = .26 + Math.sin(p * 9) * .07; }); }
+          else if (r0 < .45) { yield* shiver(.3, 3); emote('?', 1.4); yield* wait(1); }   // bumps into something
+          else if (r0 < .6) { kam.head = -.12; kam.mouth = .8; yield* wait(1.5); kam.mouth = 0; }   // yawns
+          else if (r0 < .7) { yield* tween(4, p => { kam.r = Math.sin(p * 5) * .07; kam.head = .3; }); kam.r = 0; }   // stands swaying
+          yield* wait(1 + rnd() * 4);
+          if (rnd() < .7) d = -d;
+        }
+        // back to bed, still asleep
+        if (inHouse) {
+          yield* zombieTo(DOOR); kam.face = 1;
+          yield* tween(1, p => { B.light = .4 + .6 * p; B.door = ez(p); });
+          yield* tween(2, p => { kam.s = 1 - .15 * p; kam.alpha = 1 - p; kam.x = DOOR + 18 * p; });
+          kam.hide = true;
+          yield* tween(1.2, p => { B.door = 1 - ez(p); });
+          yield* wait(2); yield* tween(2, p => { B.light = 1 - p; });
+          B.zzz = 1; B.mode = 'slaapt'; B.save();
+        } else { yield* zombieTo(0); kam.head = .2; emote('zzz', 4); yield* wait(4); }
+        A.log && A.log('event', 'Kamiel ligt terug in bed.');
+      } },
       // someone stands in front of the tablet: Kamiel comes closer to have a look, then goes back
       kijken: { run: function* () {
         kam.eyes = 'groot'; emote('!', 1.2); yield* wait(1.1); kam.eyes = '';
@@ -3507,6 +3576,21 @@
       itemOff: (it, layer, sx, y, w, h) => cur && cur.itemOff ? cur.itemOff(it, layer, sx, y, w, h) : null,
       cloudOff: (cl, x, y, w, h) => cur && cur.cloudOff ? cur.cloudOff(cl, x, y, w, h) : null,
       hideWorld: () => !!(cur && cur.hide),
+      // the front door: a gust of wind blows Heidi's crown off her head (only when she is here with it on)
+      gust: () => {
+        if (!cur) return;
+        for (const a of cur.actors) {
+          if (a.set !== 'heidi' || a.alpha <= 0 || !(a.outfit || []).includes('kroon')) continue;
+          a.outfit = a.outfit.filter(o => o !== 'kroon');
+          const p0 = A.llamaPoint(a, 330, 20), C = { x: p0.x, y: p0.y, vx: 260, vy: -220, r: 0 };
+          cur.fx.push({ layer: 'front', born: cur.t, dur: 4, draw: (g) => {
+            const dt = 1 / 60; C.x += C.vx * dt; C.y += C.vy * dt; C.vy += 260 * dt; C.r += 6 * dt;
+            g.save(); g.translate(C.x, C.y); g.rotate(C.r); g.fillStyle = '#f5c518';
+            g.fillRect(-14, -2, 28, 10); g.fillRect(-14, -10, 6, 8); g.fillRect(-3, -14, 6, 12); g.fillRect(8, -10, 6, 8);
+            g.fillStyle = '#e8463a'; g.fillRect(-2, 2, 4, 4); g.restore(); } });
+          try { emote('!?', 2, a); } catch (e) { }
+        }
+      },
       walkPending: () => !!walkEvent,
       current: () => cur && cur.id,
       time: () => cur ? cur.t : 0,

@@ -7,6 +7,7 @@ import asyncio
 import copy
 import json
 import os
+import random
 import re
 import shutil
 import time
@@ -110,6 +111,10 @@ DEFAULT_SETTINGS = {
                            "verhouding": True, "lijn": True}, "color": True, "busy": 2},
     # a doorbell with a camera: when it rings, a still from the camera hangs in a frame next to Kamiel
     "doorbell": {"on": False, "trigger": "", "mode": "auto", "camera": "", "minutes": 10, "keep": False, "telegram": True, "pets": True},
+    # the front door (a door sensor): a message when it stays open, coming home, sleepwalking at night, a gust of wind
+    "door": {"on": False, "entity": "", "open_min": 3, "repeat_min": 10, "telegram": True, "cold": 12, "texts": [], "texts_cold": [],
+             "arrive": True, "arrive_min": 2, "photo_bell": True, "photo_tablet": True,
+             "night": True, "night_min": 20, "draft": True},
     # "if this happens, then Kamiel does that": a list of rules (see RULES below)
     "rules": [],
     # the tablet's own camera (Fully Kiosk PLUS: motion detection + JavaScript interface)
@@ -229,7 +234,7 @@ def load_db():
                     s["counts"][part][kind] = [0, 0]
     ev = copy.deepcopy(DEFAULT_SETTINGS["events"]); ev.update(stored.get("events") or {}); s["events"] = ev
     ev["pets_per_day"] = dict(DEFAULT_SETTINGS["events"]["pets_per_day"], **((stored.get("events") or {}).get("pets_per_day") or {}))
-    for k in ("hills", "stack", "doorbell", "motion", "selfie", "feest", "halls", "air", "charge", "sky", "battery", "ai", "cook"):
+    for k in ("hills", "stack", "doorbell", "door", "motion", "selfie", "feest", "halls", "air", "charge", "sky", "battery", "ai", "cook"):
         merged = copy.deepcopy(DEFAULT_SETTINGS[k]); merged.update(stored.get(k) or {}); s[k] = merged
     s["feest"]["holidays"] = dict(DEFAULT_SETTINGS["feest"]["holidays"], **((stored.get("feest") or {}).get("holidays") or {}))   # new feast days start on
     cp = copy.deepcopy(DEFAULT_SETTINGS["compose"]); sc = stored.get("compose") or {}
@@ -1655,6 +1660,22 @@ async def api_settings(request):
                 d["mode"] = b["mode"]
             if "minutes" in b:
                 d["minutes"] = max(1, min(240, int(b["minutes"])))
+        if isinstance(body.get("door"), dict):
+            d, b = s["door"], body["door"]
+            for k in ("on", "telegram", "arrive", "photo_bell", "photo_tablet", "night", "draft"):
+                if k in b:
+                    d[k] = bool(b[k])
+            if "entity" in b:
+                d["entity"] = str(b["entity"]).strip()[:120]
+            for k, lo, hi in (("open_min", 1, 120), ("repeat_min", 0, 240), ("cold", -20, 30), ("arrive_min", 1, 15), ("night_min", 2, 60)):
+                if k in b:
+                    try:
+                        d[k] = max(lo, min(hi, int(b[k])))
+                    except (TypeError, ValueError):
+                        pass
+            for k in ("texts", "texts_cold"):
+                if isinstance(b.get(k), list):
+                    d[k] = [str(x).strip()[:300] for x in b[k] if str(x).strip()][:20]
         if isinstance(body.get("motion"), dict):
             m, b = s["motion"], body["motion"]
             for k in ("on", "look", "wake"):
@@ -4377,6 +4398,210 @@ async def fully_cmd(cmd, **extra):
         return None, type(e).__name__
 
 
+# ---------- the front door ----------
+DOOR_TEXTS = [
+    "Hallo! Ik wou jullie effe laten weten dat de voordeur al {min} minuten openstaat. 🚪",
+    "Psst, de voordeur staat al {min} minuten open. Komt er nog iemand binnen?",
+    "Kamiel hier: de voordeur staat al {min} minuten wagenwijd open. 🦙",
+    "Even checken: is het de bedoeling dat de voordeur al {min} minuten openstaat?",
+    "Wifi en Snoet staren al {min} minuten naar de open voordeur. Moet die niet dicht?",
+]
+DOOR_TEXTS_COLD = [
+    "Het is hier relatief koud aan het worden, de deur staat al {min} minuten open. 🥶",
+    "Brrr! De voordeur staat al {min} minuten open en buiten is het maar {temp}.",
+    "Mijn wol is warm, maar niet zó warm: de voordeur staat al {min} minuten open. ❄️",
+    "Al {min} minuten koude lucht naar binnen... Wil iemand de voordeur dichtdoen?",
+]
+DOOR = {"open": None, "since": 0.0, "warned": 0, "warn_t": 0.0, "night_until": 0.0, "arrive": None, "err": 0.0}
+
+
+async def outside_temp(s):
+    sk = s.get("sky") or {}
+    try:
+        if sk.get("temp_entity"):
+            return float(((await ha_get("/states/" + sk["temp_entity"])) or {}).get("state"))
+    except (TypeError, ValueError):
+        pass
+    try:
+        if s.get("weather_entity"):
+            return float((((await ha_get("/states/" + s["weather_entity"])) or {}).get("attributes") or {}).get("temperature"))
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+async def phones_home(s):
+    """Is anyone home right now, by the phones and the other home-signs (not counting movement in front of the tablet)?
+    None = Kamiel can't tell (nothing set up to tell)."""
+    PRESENCE["t"] = 0   # a fresh look, not the one from 15 s ago
+    out, _ = await presence(s)
+    known = [x for x in out if x["home"] is not None and x["kind"] != "beweging"]
+    if not known:
+        return None if PRES["away"] is None else not PRES["away"]
+    return any(x["home"] for x in known)
+
+
+async def fully_camshot():
+    """A photo from the tablet's own camera, through Fully (needs Fully PLUS with the camera allowed: motion detection on)."""
+    m = load_db()["settings"].get("motion") or {}
+    ip, pw = (TABLET["info"].get("ip") or TABLET.get("ip") or ""), m.get("fully_pw") or ""
+    if not pw or not ip:
+        return None
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=10)) as sess:
+            async with sess.get(f"http://{ip}:2323/", params={"cmd": "getCamshot", "password": pw}) as r:
+                data = await r.read()
+                if r.status == 200 and r.headers.get("Content-Type", "").startswith("image") and len(data) > 1000:
+                    return data
+    except Exception:
+        pass
+    return None
+
+
+def door_push(what, **extra):
+    db = load_db(); push_action(db, dict({"type": "deur", "what": what}, **extra)); save_db(db, bump=False)
+
+
+async def door_arrive(d, s):
+    """The door opened while nobody was home: wake the screen, the dogs bark. Nobody's phone turns up within a few
+    minutes? Then the screen may go off again, and a message with a photo of the door (and of the tablet's camera)."""
+    try:
+        await asyncio.sleep(d.get("arrive_min", 2) * 60)
+        home = await phones_home(load_db()["settings"])
+        if home:
+            log("huis", "Iemand kwam thuis door de voordeur.")
+            door_push("thuis_ok")
+            return
+        door_push("leeg")
+        log("huis", f"De voordeur ging open, maar na {d.get('arrive_min', 2)} min is er nog geen gsm thuis: het scherm mag weer uit.")
+        s = load_db()["settings"]; d = s.get("door") or {}
+        if not d.get("telegram", True):
+            return
+        bell = await camera_still((s.get("doorbell") or {}).get("camera")) if d.get("photo_bell", True) else None
+        tab = await fully_camshot() if d.get("photo_tablet", True) else None
+        text = f"🚪 De voordeur ging om {_hm(DOOR['since'] or time.time())} open, maar er kwam geen gsm thuis. Alles oké?"
+        if bell:
+            await tg_broadcast(text + "\n📷 De deurbel:", bell)
+        if tab:
+            await tg_broadcast("📷 En dit zag de tablet:" if bell else text + "\n📷 De tablet:", tab)
+        if not bell and not tab:
+            await tg_broadcast(text)
+    except asyncio.CancelledError:
+        pass
+    except Exception as e:
+        log("fout", "Voordeur (thuiskomen): " + str(e))
+    finally:
+        DOOR["arrive"] = None
+
+
+async def door_opened(d, s, test=None):
+    now = time.time()
+    tablet_on = TABLET["info"].get("screen")
+    night = is_night(s)
+    nobody = None if test else ((await phones_home(s)) is False)
+    if test == "thuis" or (not test and d.get("arrive", True) and nobody):
+        log("huis", "De voordeur gaat open terwijl er niemand thuis is: het scherm gaat aan.")
+        await fully_screen_on("voordeur")
+        door_push("thuis", minutes=d.get("arrive_min", 2))
+        if DOOR["arrive"] is None:
+            DOOR["arrive"] = asyncio.ensure_future(door_arrive(d, s))
+        return
+    if test == "nacht" or (not test and d.get("night", True) and night and tablet_on is False and now > DOOR["night_until"]):
+        DOOR["night_until"] = now + (d.get("night_min", 20) + 2) * 60
+        log("huis", "De voordeur gaat 's nachts open: Kamiel wordt wakker en gaat slaapwandelen.")
+        await fully_screen_on("voordeur 's nachts")
+        door_push("nacht", minutes=d.get("night_min", 20))
+        return
+    if test == "wind" or (not test and d.get("draft", True)):
+        door_push("open")
+
+
+async def door_warn(d, s, mins):
+    temp = await outside_temp(s)
+    cold = temp is not None and temp < d.get("cold", 12)
+    own = d.get("texts_cold" if cold else "texts") or []
+    pool = own or (DOOR_TEXTS_COLD if cold else DOOR_TEXTS)
+    t = random.choice(pool)
+    t = t.replace("{min}", str(mins)).replace("{temp}", (f"{temp:.0f}°C" if temp is not None else "koud"))
+    if DOOR["warned"] >= 1:
+        t = "Nog altijd open! " + t
+    log("huis", f"De voordeur staat al {mins} min open.")
+    if d.get("telegram", True):
+        await tg_broadcast(t)
+
+
+async def door_loop():
+    """Watches the front door sensor every 2 seconds."""
+    while True:
+        await asyncio.sleep(2)
+        try:
+            s = load_db()["settings"]; d = s.get("door") or {}
+            if not d.get("on") or not d.get("entity"):
+                DOOR["open"] = None
+                continue
+            st = await ha_get("/states/" + d["entity"])
+            state = str((st or {}).get("state", "")).lower()
+            if state not in ("on", "off", "open", "closed"):
+                continue
+            is_open, now = state in ("on", "open"), time.time()
+            if DOOR["open"] is None:   # the first look after a start never counts as opening
+                DOOR.update(open=is_open, since=now if is_open else 0, warned=0)
+                continue
+            if is_open and not DOOR["open"]:
+                DOOR.update(open=True, since=now, warned=0, warn_t=0)
+                await door_opened(d, s)
+            elif not is_open and DOOR["open"]:
+                mins = round((now - DOOR["since"]) / 60)
+                if DOOR["warned"] and d.get("telegram", True):
+                    await tg_broadcast(f"✅ De voordeur is weer dicht (stond {mins} min open).")
+                    log("huis", f"De voordeur is weer dicht (stond {mins} min open).")
+                DOOR.update(open=False, warned=0)
+            elif is_open:
+                mins = (now - DOOR["since"]) / 60
+                first, rep = d.get("open_min", 3), d.get("repeat_min", 10)
+                if (DOOR["warned"] == 0 and mins >= first) or (DOOR["warned"] > 0 and rep and now - DOOR["warn_t"] >= rep * 60):
+                    DOOR["warn_t"] = now
+                    await door_warn(d, s, int(mins))
+                    DOOR["warned"] += 1
+        except Exception as e:
+            if time.time() - DOOR["err"] > 3600:
+                DOOR["err"] = time.time()
+                log("fout", "Voordeur: " + str(e))
+
+
+async def api_door_test(request):
+    b = await request.json() if request.can_read_body else {}
+    s = load_db()["settings"]; d = s.get("door") or {}
+    what = b.get("what")
+    if what == "bericht":
+        DOOR["warned"] = 0
+        await door_warn(d, s, int(d.get("open_min", 3)))
+        return web.json_response({"ok": True})
+    if what == "foto":
+        bell = await camera_still((s.get("doorbell") or {}).get("camera")) if d.get("photo_bell", True) else None
+        tab = await fully_camshot() if d.get("photo_tablet", True) else None
+        if bell:
+            await tg_broadcast("🧪 Test: zo ziet de deurbel de voordeur.", bell)
+        if tab:
+            await tg_broadcast("🧪 Test: zo ziet de camera van de tablet het.", tab)
+        return web.json_response({"ok": True, "bell": bool(bell), "tablet": bool(tab)})
+    if what in ("thuis", "nacht", "wind"):
+        if what == "thuis":   # the test: the whole thing, but the "nobody came" part after 20 s
+            log("huis", "Test: de voordeur gaat open terwijl er niemand thuis is.")
+            await fully_screen_on("test voordeur")
+            door_push("thuis", minutes=1)
+
+            async def later():
+                await asyncio.sleep(30)
+                door_push("leeg")
+            asyncio.ensure_future(later())
+            return web.json_response({"ok": True})
+        await door_opened(d, s, test=what)
+        return web.json_response({"ok": True})
+    st = await ha_get("/states/" + d.get("entity", "")) if d.get("entity") else None
+    return web.json_response({"ok": bool(st), "state": (st or {}).get("state"), "name": ((st or {}).get("attributes") or {}).get("friendly_name")})
+
+
 async def frozen_guard_loop():
     """From outside: the picture on the tablet may never stand still while its screen is on. The tablet reports every 30 s
     how many frames it drew. No report for 2 minutes (+45 s grace) and Fully says the screen is on: Fully restarts.
@@ -4543,6 +4768,7 @@ def make_studio():
     app.router.add_delete("/api/songs/{id}", api_delete_song)
     app.router.add_post("/api/event", api_event)
     app.router.add_post("/api/rule-test", api_rule_test)
+    app.router.add_post("/api/door-test", api_door_test)
     app.router.add_get("/api/services", api_services)
     app.router.add_get("/api/logboek", api_log_get)
     app.router.add_get("/api/tablet-status", api_tablet_status_get)
@@ -4635,6 +4861,7 @@ async def main():
         log("fout", "Versie bijhouden mislukt: " + str(e), quiet=True)
     asyncio.ensure_future(screen_guard_loop())
     asyncio.ensure_future(frozen_guard_loop())
+    asyncio.ensure_future(door_loop())
     asyncio.ensure_future(charge_loop())
     asyncio.ensure_future(phone_loop())
     asyncio.ensure_future(presence_loop())

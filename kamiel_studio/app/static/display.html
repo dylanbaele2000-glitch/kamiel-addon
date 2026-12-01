@@ -1649,8 +1649,52 @@ function doAction(a) {
   else if (a.type === 'vertrek') showBoard();
   else if (a.type === 'beweging') sawSomeone(false);
   else if (a.type === 'zaal' && !walking && !EV.active) { const d2 = rnd() < .5 ? -1 : 1; compose(mod(placeIndex() + d2, N), a.id); go(d2); }
+  else if (a.type === 'deur') doorAct(a);
   else if (a.type === 'scherm') { screen(false, 'test vanuit de Studio'); setTimeout(() => { screenWhy = ''; screen(true, 'einde test'); lastMotion = Date.now(); applyScreen(); }, (a.secs || 10) * 1000); }
 }
+/* ---------- the front door (Studio: Huis → Voordeur; the add-on watches the sensor) ----------
+   open: a gust of wind through the world. thuis: the door opened while nobody was home: screen on, Wifi and Snoet bark on
+   the left; leeg: nobody's phone came home after all, the screen may go off again. nacht: opened in the night while the
+   screen was off: Kamiel wakes up and sleepwalks for a while, then goes back to bed. */
+let doorHold = 0, walkHold = 0, sleepwalkMin = 20, sleepwalking = false;
+function doorAct(a) {
+  if (a.what === 'open') draftGust();
+  else if (a.what === 'thuis') {
+    doorHold = Date.now() + ((a.minutes || 2) * 60 + 30) * 1000; screen(true, 'voordeur'); draftGust();
+    if (!RCP.on && !filmNow()) EV.request('deurblaf');
+  }
+  else if (a.what === 'thuis_ok') { doorHold = 0; lastMotion = Date.now(); }
+  else if (a.what === 'leeg') { doorHold = 0; if (!RCP.on) screen(false, 'niemand kwam thuis door de voordeur'); }
+  else if (a.what === 'nacht') {
+    if (sleepwalking || RCP.on || filmNow()) return;
+    sleepwalkMin = a.minutes || 20; walkHold = Date.now() + 120000; sleepwalking = true;
+    screen(true, "voordeur 's nachts"); EV.request('slaapwandel');
+  }
+}
+// the gust: leaves blow in from the door's side (the left), Kamiel leans into it, tufts of wool fly off (only when the door opens)
+let gustT = -99;
+const gustLeaves = [];
+function draftGust() { if (filmNow()) return; gustT = t; if (EV.gust) EV.gust(); }
+function gustK() { const a = t - gustT; return a < 0 || a > 6 ? 0 : Math.sin(Math.min(1, a / 6) * Math.PI); }
+function gustLean() { const k = gustK(); return k ? -.08 * k + Math.sin(t * 9) * .025 * k : 0; }
+function drawGust() {
+  const k = gustK();
+  if (k > .05) {
+    if (rnd() < k * .7) gustLeaves.push({ x: -20, y: 120 + rnd() * (FEET - 100), vx: 380 + rnd() * 320, vy: (rnd() - .5) * 60, r: rnd() * 6, vr: (rnd() - .5) * 12, c: ['#c8742a', '#a85a22', '#d9a441', '#7a8a3a', '#b8452a'][Math.floor(rnd() * 5)], w: 0 });
+    if (!kam.hide && BED.mode !== 'slaapt' && rnd() < k * .5) gustLeaves.push({ x: W / 2 + kam.x + (rnd() - .5) * 60, y: (kam.feet !== null ? kam.feet : FEET - kam.y) - (90 + rnd() * 110) * (kam.s || 1), vx: 160 + rnd() * 200, vy: -30 - rnd() * 40, r: 0, vr: 0, c: '#9a6638', w: 1 });
+  }
+  const dt = 1 / 60;
+  for (let i = gustLeaves.length - 1; i >= 0; i--) {
+    const L = gustLeaves[i]; L.x += L.vx * dt; L.y += (L.vy + Math.sin(t * 5 + i) * 40) * dt; L.r += L.vr * dt; L.vx *= .995;
+    if (L.x > W + 30 || L.y > H + 20) { gustLeaves.splice(i, 1); continue; }
+    ctx.save(); ctx.translate(L.x, L.y); ctx.rotate(L.r); ctx.fillStyle = L.c;
+    if (L.w) { ctx.globalAlpha = .9; ctx.fillRect(-4, -3, 8, 6); ctx.fillRect(-2, -5, 4, 10); }   // a tuft of wool
+    else { ctx.beginPath(); ctx.ellipse(0, 0, 7, 3.5, 0, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(-6, 0, 12, 1); }
+    ctx.restore();
+  }
+  if (gustLeaves.length > 160) gustLeaves.splice(0, gustLeaves.length - 160);
+}
+if (params.get('deur')) setTimeout(() => doorAct({ what: params.get('deur'), minutes: +params.get('min') || 1 }), 3000);   // ?deur=open|thuis|nacht to try it
 /* the tablet itself, through Fully Kiosk's JavaScript interface (Fully PLUS, "Enable JavaScript Interface"):
    it sees movement, turns the screen on and off, and tells the Studio how it is doing (battery, screen…) */
 const MOT = S.motion || {};
@@ -1679,6 +1723,8 @@ function screen(on, why) {
 const BOOT_T = Date.now();
 function screenPlan() {
   if (RCP.on) return ['aan', 'recept'];
+  if (Date.now() < doorHold) return ['aan', 'voordeur'];
+  if (sleepwalking && (Date.now() < walkHold || EV.current() === 'slaapwandel')) return ['aan', 'Kamiel slaapwandelt'];
   if (Date.now() - BOOT_T < 180000) return ['aan', 'net gestart'];   // just (re)loaded: never straight off again (the page doesn't remember the last movement)
   const idle = (Date.now() - lastMotion) / 60000, recent = Date.now() - seenMotion < 120000;
   if (MOT.away_off && awayNow && !recent) return ['uit', 'niemand thuis'];
@@ -1689,6 +1735,9 @@ function screenPlan() {
 // every 30 s: off when the plan says so; on again when Kamiel turned it off and the reason is over (the night ended,
 // someone came home). Turned off by hand during the day? Then it stays off.
 function applyScreen() {
+  if (sleepwalking && Date.now() > walkHold && EV.current() !== 'slaapwandel') {   // back in bed: the screen goes off again
+    sleepwalking = false; if (isNightTime(now())) { screen(false, 'Kamiel slaapt weer'); return; }
+  }
   if (fk(f => f.getScreenOn(), null) === true) offByUs = false;
   const [w, why] = screenPlan();
   if (w === 'uit') screen(false, why);
@@ -2576,7 +2625,7 @@ function kamObj() {
   const ev = EV.active;
   return { cx: W / 2 + kam.x, feet: kam.feet !== null ? kam.feet : FEET - kam.y, s: kam.s, face: kam.face || dir,
     pose: ev ? (kam.pose || (blinkT < 0 ? 'blink' : 'stand')) : (walking || kamSlide ? 'walk' : (blinkT < 0 ? 'blink' : 'stand')),
-    wt: ev ? kam.wt : t * 6 * airWalk(), r: kam.r + (ev ? 0 : stormLean()), sq: kam.sq, sx: kam.sx, head: ev ? kam.head : (calm() ? .14 : nodAngle() + airHead()),
+    wt: ev ? kam.wt : t * 6 * airWalk(), r: kam.r + (ev ? 0 : stormLean()) + gustLean(), sq: kam.sq, sx: kam.sx, head: ev ? kam.head : (calm() ? .14 : nodAngle() + airHead()),
     eyes: !ev && calm() ? 'dicht' : (!ev && airEyes() !== null ? airEyes() : kam.eyes), eyeT: kam.eyeT, mouth: kam.mouth,
     outfit: kam.outfit || festOutfit(Date.now() < tempOutfitUntil ? tempOutfit : outfit), tint: kam.tint, alpha: kam.alpha, blur: kam.blur, cold: kam.cold, clipY: kam.clipY, blush: kam.blush, filter: kam.filter, deco: kam.deco };
 }
@@ -2609,6 +2658,7 @@ function bedCheck(d) {
   // the ritual got cut off (or never started): don't stay stuck in it
   if (BED.mode === 'ritueel' && EV.current() !== 'bedtijd' && Date.now() - (BED.reqT || 0) > 90000) { if (BED.zzz) BED.mode = 'slaapt'; else { BED.mode = ''; BED.house = null; } BED.save(); }
   if (BED.mode === 'wakker' && EV.current() !== 'opstaan' && Date.now() - (BED.reqT || 0) > 90000) { BED.mode = ''; BED.house = null; BED.save(); }
+  if (BED.mode === 'slaapwandel' && EV.current() !== 'slaapwandel') { BED.mode = 'slaapt'; BED.zzz = 1; BED.light = 0; BED.door = 0; BED.save(); }   // the sleepwalk got cut off
   if (C.bedtime === false || BED.mode || RCP.on || filmNow() || (EV.active && EV.current() === 'bedtijd')) return;
   if (BED.day === bedDay(d)) return;
   const left = BED.secsLeft() / 60, night = isNightTime(d);
@@ -2893,7 +2943,7 @@ function frame() {
   ctx.globalCompositeOperation = 'source-over';
   ctx = mainCtx; ctx.drawImage(wc, 0, 0);
   if (!hide && litWins.length) drawLitWindows(sun);
-  if (!hide) { drawWeather(sun); if (GROUND) skySafe('vuurvliegjes', () => GROUND.drawFireflies(ctx, t)); drawFestScreen(); if (heidiDayNow()) skySafe('heididag2', () => drawHeidiScreen()); drawEggPops(); drawAirHaze(); skySafe('screen', () => SKY.screen(ctx, sun, cv)); if (PYRO && !(EV.filming && EV.filming())) skySafe('pyro', () => PYRO.draw(ctx)); drawBattBubble(); }
+  if (!hide) { drawWeather(sun); if (GROUND) skySafe('vuurvliegjes', () => GROUND.drawFireflies(ctx, t)); drawFestScreen(); if (heidiDayNow()) skySafe('heididag2', () => drawHeidiScreen()); drawEggPops(); drawAirHaze(); if (gustLeaves.length || gustK()) drawGust(); skySafe('screen', () => SKY.screen(ctx, sun, cv)); if (PYRO && !(EV.filming && EV.filming())) skySafe('pyro', () => PYRO.draw(ctx)); drawBattBubble(); }
   EV.draw('screen', ctx);
   drawHallZoom();
   if (remCanvas && remAlpha > 0) { ctx.globalAlpha = remAlpha; ctx.drawImage(remCanvas, 0, 0); ctx.globalAlpha = 1; }
@@ -2948,7 +2998,7 @@ EV = KamielEvents.create({
   sky: () => lastSun || lastMoon,
   moon: () => lastMoon,
   openTelescope: () => openTelescope(),
-  bed: BED,
+  bed: BED, sleepwalkMin: () => sleepwalkMin,
   // a full-moon night: the moon (nearly) full this evening, so the pets act strange and a nightmare may come
   fullMoon: (d) => { const e = new Date(d); e.setHours(22, 0, 0, 0); const ph = moonPos(e).phase; return Math.abs(ph - .5) < .034 || params.get('volle') === '1'; },
   night: () => isDark(now()),
