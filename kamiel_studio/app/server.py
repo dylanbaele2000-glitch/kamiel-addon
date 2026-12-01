@@ -133,7 +133,7 @@ DEFAULT_SETTINGS = {
     # feast days and birthdays: much more happens, with decorations and events of their own
     "feest": {"on": True, "boost": 3, "v": 2,
               "days": [],   # your own days (birthdays, your days as a couple) are filled in in the Studio and live only in /data
-              "kamiel": "2026-03-15",   # Kamiel's own birthday (the year he was born: he turns a year older every year)
+              "kamiel": "2026-03-15", "xmas_snow": True,   # light snow every evening from 1 December to 6 January   # Kamiel's own birthday (the year he was born: he turns a year older every year)
               "holidays": {"halloween": True, "kerst": True, "nieuwjaar": True, "pasen": True, "valentijn": True, "sinterklaas": True,
                            "kamiel": True, "gentsefeesten": True, "carnaval": True, "nationale": True, "schooldag": True}},
     # halls: now and then a place is a room (museum, disco, observatory, or one of your own)
@@ -1754,6 +1754,8 @@ async def api_settings(request):
             f, b = s["feest"], body["feest"]
             if "on" in b:
                 f["on"] = bool(b["on"])
+            if "xmas_snow" in b:
+                f["xmas_snow"] = bool(b["xmas_snow"])
             if "boost" in b:
                 f["boost"] = max(1, min(6, int(b["boost"] or 3)))
             if isinstance(b.get("days"), list):

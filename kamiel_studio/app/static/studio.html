@@ -917,6 +917,7 @@ details.fold.sub>summary{font-size:15px}
       <details class="fold sub"><summary>Feestdagen en verjaardagen <small>veel meer gebeurtenissen, versiering, eigen feest-events</small></summary><div class="inner">
         <p class="hint">Het thema begint al in de dagen ervoor (Halloween vanaf 24/10, Kerstmis vanaf 15/12, Nieuwjaar vanaf 28/12 met af en toe 's avonds vuurwerk, Valentijn vanaf 10/2, Sinterklaas vanaf 28/11, Pasen de week ervoor); op de dag zelf gebeurt het meest. Op deze dagen gebeurt er veel meer, Kamiel en de huisdieren kleden zich voor de gelegenheid, en er zijn eigen events: een verjaardagstaart met kaarsjes, een spook op Halloween, een slee door de lucht met Kerstmis, paaseieren om te zoeken (tik erop op de tablet), groot vuurwerk met Nieuwjaar, verliefd met Valentijn, pepernoten met Sinterklaas. Op verjaardagen hangen er slingers, zweven er ballonnen en dragen alle dieren een feesthoedje.</p>
         <label class="sw"><input type="checkbox" id="fOn"><span><b>Feestdagen vieren</b></span></label>
+        <label class="sw"><input type="checkbox" id="fSnow"><span><b>Kerstsneeuw</b><span>Van 1 december tot 6 januari valt er elke avond lichte sneeuw, ook als het niet echt sneeuwt. Echte sneeuw van je weerdienst valt altijd.</span></span></label>
         <div class="settings"><label class="field" for="fBoost">Hoeveel meer gebeurt er<select id="fBoost"><option value="2">Twee keer zoveel</option><option value="3">Drie keer zoveel</option><option value="4">Vier keer zoveel</option><option value="6">Zes keer zoveel</option></select></label></div>
         <div><b style="font-size:14px">Verjaardagen en jullie dagen</b>
           <p class="hint" style="margin-top:4px">🎂 Verjaardag: slingers, ballonnen, feesthoedjes en een taart. 💕 Jullie dag (zoals de dag dat jullie een koppel werden, of jullie eerste date): alles in roze en rood, hartjes, een groot hart dat opstijgt, en Kamiel stuurt die dag via Telegram een foto: een polaroid van een van jullie foto's, met Kamiel helemaal verliefd ernaast. Vul het jaar in, dan telt hij hoeveel jaar het is.</p>
@@ -1429,7 +1430,7 @@ async function renderSettings() {
   $('eNormal').value = E.normal_per_week === undefined ? 4 : E.normal_per_week; $('eEvening').checked = E.evening !== false;
   const CATN = { film: 'Film', verhaal: 'Verhaaltje', feest: 'Op feestdagen', muziek: 'Op muziek', lama: 'Elke dag', dier: 'Huisdier', maan: 'Bij volle maan', vaak: 'Vaak', soms: 'Soms' };
   $('eStories').value = E.stories_per_week === undefined ? 3 : E.stories_per_week; $('eFilms').value = E.films_per_week === undefined ? 2 : E.films_per_week; $('eAurora').value = E.aurora_chance === undefined ? 15 : E.aurora_chance;
-  const F = s.feest || {}; $('fOn').checked = F.on !== false; $('fBoost').value = String(F.boost || 3); $('fKamiel').value = F.kamiel || '2026-03-15';
+  const F = s.feest || {}; $('fOn').checked = F.on !== false; $('fBoost').value = String(F.boost || 3); $('fKamiel').value = F.kamiel || '2026-03-15'; $('fSnow').checked = F.xmas_snow !== false;
   FDAYS = JSON.parse(JSON.stringify(F.days || [])); renderFDays();
   const HOL = [['halloween', 'Halloween (31/10)'], ['kerst', 'Kerstmis (24–26/12)'], ['nieuwjaar', 'Nieuwjaar (31/12–1/1)'], ['pasen', 'Pasen'], ['valentijn', 'Valentijn (14/2)'], ['sinterklaas', 'Sinterklaas (5–6/12, met zijn paard)'], ['kamiel', 'Kamiels verjaardag'], ['gentsefeesten', 'Gentse Feesten (10 dagen rond 21/7)'], ['carnaval', 'Carnaval'], ['nationale', 'Nationale feestdag (21/7)'], ['schooldag', 'Eerste schooldag (1/9)']];
   $('fHol').innerHTML = HOL.map(([k, n]) => `<label><input type="checkbox" class="fH" data-k="${k}" ${(F.holidays || {})[k] === false ? '' : 'checked'}> ${n}</label>`).join('');
@@ -1524,7 +1525,7 @@ $('setForm').addEventListener('submit', async (e) => {
     windows: Object.fromEntries([...document.querySelectorAll('.wOn')].map(el => [el.dataset.k, el.checked])),
     window_titles: Object.fromEntries([...document.querySelectorAll('.wTitle')].map(el => [el.dataset.k, el.value])),
     window_close: +$('sWinClose').value, window_layout: $('sWinLayout').value,
-    feest: { on: $('fOn').checked, boost: +$('fBoost').value || 3, kamiel: $('fKamiel').value || '2026-03-15', days: readFDays(), holidays: Object.fromEntries([...document.querySelectorAll('.fH')].map(e => [e.dataset.k, e.checked])) },
+    feest: { on: $('fOn').checked, boost: +$('fBoost').value || 3, kamiel: $('fKamiel').value || '2026-03-15', xmas_snow: $('fSnow').checked, days: readFDays(), holidays: Object.fromEntries([...document.querySelectorAll('.fH')].map(e => [e.dataset.k, e.checked])) },
     outfit_mode: $('sOutMode').value, kamiel_tap: $('sKTap').checked ? 'kleerkast' : 'niets',
     outfits_off: $('oTiles').children.length ? [...document.querySelectorAll('.oOn')].filter(e => !e.checked).map(e => e.dataset.o) : undefined,
     osd_entities: [0, 1, 2].map(l => [...document.querySelectorAll('.osdsel:not([data-side])[data-l="' + l + '"]')].map(e => e.value).filter(Boolean)).filter(l => l.length),

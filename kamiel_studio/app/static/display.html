@@ -184,6 +184,11 @@ const W = 960, H = 600, PLACE = 960, FEET = 548, HOR0 = 470;
 let LAT = 50.5, LON = 4.5;   // the house's location comes from Home Assistant (api/world)
 const cv = document.getElementById('cv'), mainCtx = cv.getContext('2d'); let ctx = mainCtx;
 const wc = document.createElement('canvas'); wc.width = W; wc.height = H; const wctx = wc.getContext('2d');
+// lit windows: everything that walks in front of the world (Kamiel, the animals, Heidi, effects) is also kept apart in fc,
+// so the glow of a window is cut away where someone stands in front of it (lc = the glow, before it goes on the screen)
+const fc = document.createElement('canvas'); fc.width = W; fc.height = H; const fctx = fc.getContext('2d');
+const lc = document.createElement('canvas'); lc.width = W; lc.height = H; const lctx = lc.getContext('2d');
+let frontMask = false;
 const cc = document.createElement('canvas'); cc.width = W; cc.height = H; const cctx = cc.getContext('2d');
 const mod = (a, n) => ((a % n) + n) % n;
 const rnd = Math.random;
@@ -1018,7 +1023,13 @@ function coverLine(kind) {
 }
 function clipAbove(ys) { ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(W + 6, -10); for (let j = ys.length - 1; j >= 0; j--) ctx.lineTo(j * 6, ys[j]); ctx.closePath(); ctx.clip(); }
 function drawLitWindows(sun) {
-  const L = light(sun.alt), kb0 = kam.hide ? null : { x: W / 2 + kam.x - 80 * (kam.s || 1), y: (kam.feet !== null ? kam.feet : FEET - kam.y) - 250 * (kam.s || 1), w: 160 * (kam.s || 1), h: 250 * (kam.s || 1) };
+  const out = ctx;
+  if (frontMask) { lctx.clearRect(0, 0, W, H); ctx = lctx; }
+  try { litWindowsOn(sun); } finally { ctx = out; }
+  if (frontMask) { lctx.globalCompositeOperation = 'destination-out'; lctx.drawImage(fc, 0, 0); lctx.globalCompositeOperation = 'source-over'; ctx.drawImage(lc, 0, 0); }
+}
+function litWindowsOn(sun) {
+  const L = light(sun.alt), kb0 = kam.hide || frontMask ? null : { x: W / 2 + kam.x - 80 * (kam.s || 1), y: (kam.feet !== null ? kam.feet : FEET - kam.y) - 250 * (kam.s || 1), w: 160 * (kam.s || 1), h: 250 * (kam.s || 1) };
   const lines = {};
   for (const w of litWins) {
     if (w.w <= 0) { if (w.after) { ctx.save(); w.after(ctx); ctx.restore(); } continue; }
@@ -2797,7 +2808,7 @@ function drawWeather(sun) {
       if (a > .4) flash = null;
     }
   }
-  const snowing = weather === 'sneeuw' ? 160 : (kerstNow && L < .5 ? 45 : 0);
+  const snowing = weather === 'sneeuw' ? 160 : (kerstNow && L < .5 && (S.feest || {}).xmas_snow !== false ? 45 : 0);   // Christmas snow: Studio → Feestdagen
   if (snowing) {
     ctx.fillStyle = 'rgba(255,255,255,.85)';
     for (let i = 0; i < snowing; i++) {
@@ -2863,10 +2874,13 @@ function frame() {
   if (kam.layer === 'mid') drawKamiel();
   if (!hide) placeItems(2);
   if (!hide) drawBedHouse(ctx);
+  frontMask = !hide && litWins.length > 0 && !filmNow();   // only when windows are lit: draw the front on its own, then onto the world
+  if (frontMask) { fctx.clearRect(0, 0, W, H); ctx = fctx; }
   EV.draw('back', ctx);
   if (kam.layer === 'front') drawKamiel();
   EV.draw('front', ctx);
   if (GROUND && !hide) GROUND.drawSplashes(ctx);
+  if (frontMask) { ctx = wctx; ctx.drawImage(fc, 0, 0); }
   ctx.globalCompositeOperation = 'source-atop';
   if (S.season_colors !== false && SEASON_TINT[seasonNow]) { ctx.fillStyle = SEASON_TINT[seasonNow]; ctx.fillRect(0, 0, W, H); }
   const nk = EV.nightK ? EV.nightK() : 1;
