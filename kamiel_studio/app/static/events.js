@@ -731,75 +731,132 @@
       /* ----- the living nativity scene: Heidi is the baby, Kamiel is Joseph, Snoet is Mary, the others angel, shepherd, ox and donkey ----- */
       kerststal: function* (id) {
         const cx = W / 2, pets = castOn(), roles = {};
-        const want = ['snoet', 'dobby', 'wifi', 'pebbels', 'pippa'], left = pets.slice();
-        for (const r of ['maria', 'engel', 'herder', 'os', 'ezel']) { const pref = want[['maria', 'engel', 'herder', 'os', 'ezel'].indexOf(r)];
-          const n = left.includes(pref) ? pref : left[0]; if (n) { roles[r] = n; left.splice(left.indexOf(n), 1); } }
+        const want = { maria: 'snoet', engel: 'dobby', herder: 'wifi', os: 'pebbels', ezel: 'pippa' }, left = pets.slice();
+        for (const r of ['maria', 'engel', 'herder', 'os', 'ezel']) { const n = left.includes(want[r]) ? want[r] : left[0]; if (n) { roles[r] = n; left.splice(left.indexOf(n), 1); } }
         const ST = { star: 0 }, MX = cx + 20, MY = FEET + 2;
-        // the stable, behind everyone
-        fx('ground', 0, (g) => piece(g, 'kerst_stal', cx - 320, FEET - 380, 640, 384, (g) => {
-          const R = PX(g), wood = '#6b4423', woodD = '#4e301a', woodL = '#86592f';
-          for (let i = 0; i < 15; i++) R(cx - 290 + i * 39, FEET - 290, 37, 290, i % 2 ? wood : woodL);
-          R(cx - 290, FEET - 290, 580, 6, woodD); R(cx - 290, FEET - 150, 580, 8, woodD);
-          for (const px0 of [-300, -12, 288]) R(cx + px0, FEET - 300, 14, 304, woodD);
-          g.fillStyle = '#c9a44a'; g.beginPath(); g.moveTo(cx - 340, FEET - 286); g.lineTo(cx, FEET - 378); g.lineTo(cx + 340, FEET - 286); g.lineTo(cx + 320, FEET - 270); g.lineTo(cx, FEET - 352); g.lineTo(cx - 320, FEET - 270); g.closePath(); g.fill();
-          g.strokeStyle = 'rgba(120,90,30,.6)'; g.lineWidth = 2; for (let i = 0; i < 26; i++) { const u = i / 25, x = cx - 335 + u * 670, y0 = FEET - 284 - (1 - Math.abs(u - .5) * 2) * 90; g.beginPath(); g.moveTo(x, y0); g.lineTo(x + 6, y0 + 16); g.stroke(); }
-          g.fillStyle = 'rgba(230,200,110,.9)'; g.beginPath(); g.ellipse(cx, FEET + 2, 300, 16, 0, 0, 7); g.fill();
-          g.strokeStyle = 'rgba(180,140,50,.8)'; g.lineWidth = 2; for (let i = 0; i < 40; i++) { const x = cx - 280 + (i * 137 % 560), y = FEET - 6 + (i * 31 % 14); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 10 - (i % 3) * 7, y - 6); g.stroke(); }
+        const night = () => !!(A.night && A.night());
+        // the stable: weathered blue-grey timber (so Kamiel's brown stands out), a deep thatched roof, a warm glow inside,
+        // a lantern on the beam, hay bales, straw on the floor
+        fx('ground', 0, (g) => piece(g, 'kerst_stal', cx - 340, FEET - 400, 680, 404, (g) => {
+          const R = PX(g), L = cx - 300, Rr = cx + 300, top = FEET - 270;
+          // inside: dark, with the warm light of the lantern
+          R(L, top, Rr - L, FEET - top, '#1d2230');
+          const gl = g.createRadialGradient(MX, FEET - 120, 10, MX, FEET - 120, 300); gl.addColorStop(0, 'rgba(255,190,110,.55)'); gl.addColorStop(.6, 'rgba(160,100,60,.18)'); gl.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = gl; g.fillRect(L, top, Rr - L, FEET - top);
+          // back wall boards, barely lit
+          for (let i = 0; i < 15; i++) { g.fillStyle = `rgba(120,135,150,${.10 + (i % 3) * .03})`; g.fillRect(L + i * 40 + 2, top + 4, 36, FEET - top - 4); }
+          // posts and beam: grey-blue wood with knots and highlights
+          const post = (x, w) => { R(x, top - 6, w, FEET - top + 8, '#56606c'); R(x, top - 6, 4, FEET - top + 8, '#7d8896'); R(x + w - 4, top - 6, 4, FEET - top + 8, '#3e4651');
+            for (let k = 0; k < 4; k++) R(x + w / 2 - 3, top + 40 + k * 60, 6, 5, '#3a414b'); };
+          post(L - 16, 26); post(Rr - 10, 26); post(cx - 132, 18); post(cx + 168, 18);
+          R(L - 24, top - 18, Rr - L + 48, 20, '#5f6a77'); R(L - 24, top - 18, Rr - L + 48, 4, '#8592a0'); R(L - 24, top, Rr - L + 48, 3, '#3a414b');
+          R(L - 6, top + 2, 70, 8, '#56606c'); R(Rr - 64, top + 2, 70, 8, '#56606c');   // the braces
+          // the thatched roof: layers of straw, a sawtooth fringe
+          const apex = FEET - 392, eL = L - 60, eR = Rr + 60, eY = top - 14;
+          g.fillStyle = '#9a7a33'; g.beginPath(); g.moveTo(eL, eY); g.lineTo(cx, apex); g.lineTo(eR, eY); g.closePath(); g.fill();
+          for (let k = 0; k < 5; k++) { const yk = eY - k * 22, sh = 1 - k / 5;
+            g.fillStyle = k % 2 ? '#d7b45c' : '#c49d48'; g.beginPath();
+            const xl = eL + (cx - eL) * (k * 22) / (eY - apex), xr = eR - (eR - cx) * (k * 22) / (eY - apex);
+            g.moveTo(xl, yk); for (let x = xl; x <= xr; x += 12) g.lineTo(x + 6, yk + 8 + (Math.floor(x / 12) % 2) * 4); g.lineTo(xr, yk); g.lineTo(cx, apex + 4); g.closePath(); g.fill();
+            g.strokeStyle = 'rgba(110,80,25,.45)'; g.lineWidth = 1.5; for (let x = xl + 8; x < xr; x += 9) { g.beginPath(); g.moveTo(x, yk - 6 * sh); g.lineTo(x + 3, yk + 6); g.stroke(); } }
+          g.fillStyle = '#efd88a'; g.beginPath(); g.moveTo(cx - 10, apex + 2); g.lineTo(cx, apex - 6); g.lineTo(cx + 10, apex + 2); g.fill();
+          // hay bales, left and right
+          const bale = (x, y, w, h) => { R(x, y, w, h, '#d4b04e'); R(x, y, w, 4, '#ecd07a'); R(x, y + h - 4, w, 4, '#a98734'); R(x + w * .3, y, 3, h, '#9c7c2e'); R(x + w * .7, y, 3, h, '#9c7c2e');
+            g.strokeStyle = 'rgba(140,110,40,.55)'; g.lineWidth = 1; for (let k = 0; k < 8; k++) { g.beginPath(); g.moveTo(x + 4 + k * w / 8, y + 6); g.lineTo(x + 8 + k * w / 8, y + h - 6); g.stroke(); } };
+          bale(L + 8, FEET - 46, 90, 46); bale(L + 30, FEET - 86, 70, 40); bale(Rr - 104, FEET - 50, 96, 50);
+          // straw on the floor
+          g.fillStyle = 'rgba(222,190,100,.9)'; g.beginPath(); g.ellipse(cx, FEET + 3, 320, 14, 0, 0, 7); g.fill();
+          g.strokeStyle = 'rgba(170,130,50,.9)'; g.lineWidth = 2; for (let k = 0; k < 60; k++) { const x = cx - 300 + (k * 137 % 600), y = FEET - 6 + (k * 31 % 14); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 12 - (k % 4) * 7, y - 5); g.stroke(); }
         }));
-        // the star of Bethlehem, in the sky
-        fx('sky', 0, (g) => piece(g, 'kerst_ster', MX - 40, 40, 80, 80, (g) => {
-          const x = MX, y = 80, tw = 1 + Math.sin(cur.t * 2.3) * .12 + ST.star * .5;
-          const gl = g.createRadialGradient(x, y, 2, x, y, 70 * tw); gl.addColorStop(0, 'rgba(255,240,170,.85)'); gl.addColorStop(1, 'rgba(255,240,170,0)'); g.fillStyle = gl; g.beginPath(); g.arc(x, y, 70 * tw, 0, 7); g.fill();
-          g.fillStyle = '#fff6c8'; g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = (k % 2 ? 7 : 20) * tw; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill();
-          g.strokeStyle = 'rgba(255,246,200,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y + 18); g.lineTo(x + 6, y + 120 * tw); g.stroke();
+        // the lantern on the beam (also lit in the screen layer at night)
+        const lanX = cx - 60, lanY = FEET - 240;
+        fx('ground', 0, (g) => { const R = PX(g); R(lanX - 1, FEET - 288, 2, 40, '#222'); R(lanX - 10, lanY - 8, 20, 4, '#2b2b2b'); R(lanX - 8, lanY - 4, 16, 22, '#2b2b2b');
+          R(lanX - 6, lanY - 2, 12, 18, night() ? '#ffd27a' : '#e8c070'); R(lanX - 10, lanY + 18, 20, 4, '#2b2b2b'); });
+        fx('screen', 0, (g) => { if (!night()) return; g.save(); g.globalCompositeOperation = 'lighter';
+          const k = .85 + .15 * Math.sin(cur.t * 3.1) * Math.sin(cur.t * 1.7);
+          let gl = g.createRadialGradient(lanX, lanY + 8, 2, lanX, lanY + 8, 180); gl.addColorStop(0, `rgba(255,190,90,${.35 * k})`); gl.addColorStop(1, 'rgba(255,190,90,0)'); g.fillStyle = gl; g.fillRect(lanX - 180, lanY - 172, 360, 360);
+          gl = g.createRadialGradient(MX, FEET - 60, 8, MX, FEET - 60, 200); gl.addColorStop(0, 'rgba(255,225,150,.30)'); gl.addColorStop(1, 'rgba(255,225,150,0)'); g.fillStyle = gl; g.fillRect(MX - 200, FEET - 260, 400, 280);
+          g.restore(); });
+        // the star of Bethlehem, with a soft beam of light down onto the manger
+        fx('sky', 0, (g) => piece(g, 'kerst_ster', MX - 40, 22, 80, 80, (g) => {
+          const x = MX, y = 62, tw = 1 + Math.sin(cur.t * 2.3) * .1 + ST.star * .5;
+          const gl = g.createRadialGradient(x, y, 2, x, y, 80 * tw); gl.addColorStop(0, 'rgba(255,244,190,.9)'); gl.addColorStop(1, 'rgba(255,244,190,0)'); g.fillStyle = gl; g.beginPath(); g.arc(x, y, 80 * tw, 0, 7); g.fill();
+          g.fillStyle = '#fffbe2'; g.beginPath(); for (let k = 0; k < 16; k++) { const a = -Math.PI / 2 + k * Math.PI / 8, r = (k % 2 ? 5 : (k % 4 === 0 ? 26 : 13)) * tw; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill();
         }));
-        // in the dark: a warm lantern glow in the stable, so the painting can be seen
-        fx('screen', 0, (g) => { if (!(A.night && A.night())) return; g.save(); g.globalCompositeOperation = 'lighter';
-          const gl = g.createRadialGradient(MX, FEET - 90, 10, MX, FEET - 90, 300); gl.addColorStop(0, 'rgba(255,170,70,.28)'); gl.addColorStop(1, 'rgba(255,170,70,0)'); g.fillStyle = gl; g.fillRect(MX - 320, FEET - 400, 640, 420); g.restore(); });
-        // the baby: Heidi in the manger, with a halo
-        const h = actor({ set: 'heidi', s: .42, cx: MX, feet: MY - 24, face: 1, eyes: 'dicht', outfit: [] });
-        fx('front', 0, (g) => { halo(g, A.llamaPoint(h, 250, -60), 22); });
-        fx('front', 0, (g) => piece(g, 'kerst_kribbe', MX - 70, MY - 66, 140, 68, (g) => {
-          const R = PX(g); R(MX - 66, MY - 44, 132, 30, '#7a4d27'); R(MX - 66, MY - 44, 132, 5, '#9a6a3a');
-          g.fillStyle = '#e8c860'; for (let i = 0; i < 18; i++) { g.save(); g.translate(MX - 60 + i * 7, MY - 46); g.rotate((i % 5 - 2) * .25); g.fillRect(-1, -10, 2, 12); g.restore(); }
-          R(MX - 70, MY - 16, 10, 18, '#5a3418'); R(MX + 60, MY - 16, 10, 18, '#5a3418'); R(MX - 50, MY - 22, 100, 6, '#5a3418');
+        fx('screen', 0, (g) => { g.save(); g.globalCompositeOperation = 'lighter'; const a = (night() ? .10 : .05) * (1 + ST.star);
+          const gr = g.createLinearGradient(0, 70, 0, FEET); gr.addColorStop(0, `rgba(255,245,200,${a})`); gr.addColorStop(1, 'rgba(255,245,200,0)'); g.fillStyle = gr;
+          g.beginPath(); g.moveTo(MX - 8, 70); g.lineTo(MX + 8, 70); g.lineTo(MX + 90, FEET - 20); g.lineTo(MX - 90, FEET - 20); g.closePath(); g.fill(); g.restore(); });
+        // the baby: Heidi in the manger, swaddled, with a halo
+        const h = actor({ set: 'heidi', s: .42, cx: MX, feet: MY - 22, face: 1, eyes: 'dicht', outfit: [] });
+        fx('front', 0, (g) => { halo(g, A.llamaPoint(h, 250, -70), 20); });
+        fx('front', 0, (g) => piece(g, 'kerst_kribbe', MX - 74, MY - 70, 148, 72, (g) => {
+          const R = PX(g);
+          g.fillStyle = '#f4efe2'; g.beginPath(); g.ellipse(MX, MY - 42, 46, 12, 0, 0, 7); g.fill();   // the swaddling cloth
+          R(MX - 70, MY - 18, 12, 20, '#4b5560'); R(MX + 58, MY - 18, 12, 20, '#4b5560');   // legs, crossed
+          R(MX - 64, MY - 46, 128, 30, '#66717e'); R(MX - 64, MY - 46, 128, 5, '#8c98a6'); R(MX - 64, MY - 20, 128, 4, '#454d57');
+          for (let k = 0; k < 4; k++) R(MX - 60 + k * 32, MY - 40, 2, 20, '#4f5964');
+          g.fillStyle = '#e6c564'; for (let i = 0; i < 26; i++) { g.save(); g.translate(MX - 62 + i * 4.8, MY - 46); g.rotate((i % 7 - 3) * .18); g.fillRect(-1, -9, 2, 11); g.restore(); }
         }));
-        // Joseph: Kamiel with a staff
-        withOutfit([]); kam.outfit = [];
-        fx('front', 0, (g) => { const p = kp(60, 560), f = kface(); g.fillStyle = '#5a3418'; g.fillRect(p.x + f * 4 - 2, p.y - 70, 5, FEET - p.y + 70); g.fillRect(p.x + f * 4 - 2, p.y - 72, f * 14, 5); });
+        // Joseph: Kamiel with a staff and a scarf
+        withOutfit(['sjaal']);
+        fx('front', 0, (g) => { const f = kface(), x = kx() + f * 58 * kam.s, R = PX(g); R(x - 3, FEET - 245 * kam.s, 6, 245 * kam.s, '#6a4a2a'); R(x - 3, FEET - 245 * kam.s, 6, 4, '#8a6a42');
+          g.strokeStyle = '#6a4a2a'; g.lineWidth = 6; g.beginPath(); g.arc(x + f * 12, FEET - 245 * kam.s, 12, Math.PI, f > 0 ? 0 : Math.PI * 2, f < 0); g.stroke(); });
         const A_ = {};
-        const spots = { maria: [MX + 120, -1, 'sit'], engel: [MX - 10, 1, 'stand'], herder: [cx - 250, 1, 'stand'], os: [MX + 210, -1, 'sit'], ezel: [cx - 60, 1, 'sit'] };
-        for (const r in roles) { const a = pet(roles[r], spots[r][0] > cx ? 1 : -1); A_[r] = a; }
-        if (A_.engel) { A_.engel.feet = FEET - 230; A_.engel.layer = 'front'; }
-        // Mary's blue veil, the angel's wings and halo, the shepherd's crook, the ox's horns and the donkey's ears
-        fx('front', 0, (g) => {
-          const M = A_.maria; if (M && M.alpha > 0) { const p = A.petPoint(M, 'head'), f = M.face > 0 ? -1 : 1; g.fillStyle = '#3d6fd6';
-            g.beginPath(); g.ellipse(p.x, p.y - 6, 17, 10, 0, Math.PI, 0); g.lineTo(p.x - f * 20, p.y + 26); g.lineTo(p.x - f * 6, p.y + 22); g.closePath(); g.fill();
-            g.fillStyle = '#6f97ea'; g.fillRect(p.x - 17, p.y - 7, 34, 3); }
-          const E = A_.engel; if (E && E.alpha > 0) { const p = A.petPoint(E, 'head'), bx = E.cx, by = E.feet - (E.lift || 0) - 40, fl = Math.sin(cur.t * 7) * 10;
-            g.fillStyle = 'rgba(255,255,255,.95)'; for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(bx + sd * 40, by - 40 - fl, bx + sd * 58, by - 6 - fl); g.quadraticCurveTo(bx + sd * 30, by + 4, bx, by + 10); g.fill(); }
-            halo(g, { x: p.x, y: p.y - 18 }, 14); }
-          const Hd = A_.herder; if (Hd && Hd.alpha > 0) { const x = Hd.cx + (Hd.face > 0 ? 26 : -26); g.strokeStyle = '#6b4423'; g.lineWidth = 4; g.beginPath(); g.moveTo(x, Hd.feet); g.lineTo(x, Hd.feet - 110); g.arc(x + (Hd.face > 0 ? 10 : -10), Hd.feet - 110, 10, Math.PI, Hd.face > 0 ? 0 : Math.PI * 2, Hd.face < 0); g.stroke(); }
-          const O = A_.os; if (O && O.alpha > 0) { const p = A.petPoint(O, 'head'); g.fillStyle = '#efe6cf'; g.fillRect(p.x - 13, p.y - 16, 4, 10); g.fillRect(p.x + 9, p.y - 16, 4, 10); g.fillRect(p.x - 16, p.y - 18, 6, 4); g.fillRect(p.x + 10, p.y - 18, 6, 4); }
-          const Z = A_.ezel; if (Z && Z.alpha > 0) { const p = A.petPoint(Z, 'head'); g.fillStyle = '#8a8a8a'; g.fillRect(p.x - 9, p.y - 34, 6, 26); g.fillRect(p.x + 3, p.y - 34, 6, 26); g.fillStyle = '#d9b8b8'; g.fillRect(p.x - 7, p.y - 30, 2, 18); g.fillRect(p.x + 5, p.y - 30, 2, 18); }
+        const spots = { maria: [MX + 112, -1, 'sit'], engel: [MX + 4, 1, 'up'], herder: [cx - 290, 1, 'stand'], os: [MX + 215, -1, 'down'], ezel: [cx - 238, 1, 'sit'] };
+        for (const r in roles) A_[r] = pet(roles[r], spots[r][0] > cx ? 1 : -1);
+        if (A_.engel) { A_.engel.layer = 'front'; }
+        const P_ = (a, dx, dy) => A.petAt(a, dx, dy);
+        const poly = (g, a, pts, col) => { g.fillStyle = col; g.beginPath(); pts.forEach(([dx, dy], i) => { const q = P_(a, dx, dy); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.closePath(); g.fill(); };
+        // the angel's wings: behind Dobby (so in the layer before him), from his shoulders, feathered, beating slowly
+        fx('back', 0, (g) => { const E = A_.engel; if (!E || E.alpha <= 0 || !A.petAt) return;
+          const sh = P_(E, 4, 5), u = sh.u, beat = Math.sin(cur.t * 4) * .22;
+          for (const side of [-1, 1]) {
+            g.save(); g.translate(sh.x, sh.y); g.scale(side * sh.dir * -1, 1); g.rotate(-.5 + beat * (side > 0 ? 1 : .7));
+            for (let row = 0; row < 3; row++) for (let k = 0; k < 6 - row; k++) {
+              const x = (4 + k * 3.2) * u, y = (-4 + row * 3 - k * 1.2) * u, len = (7 - row * 1.5 + k * .4) * u;
+              g.fillStyle = row === 0 ? '#ffffff' : row === 1 ? '#eef3fb' : '#d8e2f2';
+              g.beginPath(); g.ellipse(x, y + len / 2, 1.8 * u, len / 2, .25, 0, 7); g.fill();
+            }
+            g.restore();
+          }
         });
-        yield* tabEnter(Object.keys(A_).map(r => [A_[r], spots[r][0], 80]), MX - 140 - W / 2);
-        for (const r in A_) { A_[r].face = spots[r][1]; if (spots[r][2] === 'sit') hold(A_[r], A_[r].pet === 'dobby' ? 'up' : 'sit'); }
-        kam.face = 1; kam.head = .08;
-        const bob = fx('front', 0, () => { if (A_.engel) A_.engel.lift = 8 + Math.sin(cur.t * 1.6) * 8; });
+        // what they wear: Mary's blue mantle, the angel's halo, the shepherd's head cloth and crook, the ox's horns, the donkey's ears
+        fx('front', 0, (g) => {
+          if (!A.petAt) return;
+          const M = A_.maria; if (M && M.alpha > 0) {
+            poly(g, M, [[-1, -5], [2, -8], [6, -8], [9, -4], [11, 3], [13, 10], [8, 11], [5, 4], [3, 0], [0, -2]], '#3559b8');
+            poly(g, M, [[-1, -5], [2, -8], [6, -8], [6, -6.6], [2, -6.6], [0, -3.6]], '#e9eef8');
+            poly(g, M, [[9, -4], [11, 3], [13, 10], [11.6, 10], [9.8, 3.4], [8, -3]], '#24448f'); }
+          const E = A_.engel; if (E && E.alpha > 0) { const q = P_(E, 1, E.pose === 'up' ? -9 : -7); halo(g, q, 4.5 * q.u); }
+          const Hd = A_.herder; if (Hd && Hd.alpha > 0) {
+            poly(g, Hd, [[-2, -4], [1, -7], [5, -7], [8, -3], [9, 4], [6, 5], [5, 0], [1, -1]], '#b9905a');
+            poly(g, Hd, [[-2, -4.4], [1, -7.4], [5, -7.4], [8, -3.4], [8, -2.2], [5, -6], [1, -6], [-1.6, -3.2]], '#7a3b2a');
+            const f = P_(Hd, -3, 10), R = PX(g), u = f.u; R(f.x - u * .6, f.y - 14 * u, u * 1.2, Hd.feet - f.y + 14 * u, '#6a4a2a');
+            g.strokeStyle = '#6a4a2a'; g.lineWidth = u * 1.2; g.beginPath(); g.arc(f.x + f.dir * 2 * u, f.y - 14 * u, 2 * u, Math.PI, f.dir > 0 ? 0 : Math.PI * 2, f.dir < 0); g.stroke(); }
+          const O = A_.os; if (O && O.alpha > 0) { for (const dx of [0, 4]) { const b = P_(O, dx + .5, -5.5), u = b.u; g.strokeStyle = '#efe4c4'; g.lineWidth = 1.6 * u; g.lineCap = 'round';
+            g.beginPath(); g.moveTo(b.x, b.y); g.quadraticCurveTo(b.x + (dx ? 1 : -1) * 3 * u * b.dir * -1, b.y - 2 * u, b.x + (dx ? 1 : -1) * 2 * u * b.dir * -1, b.y - 5 * u); g.stroke(); } }
+          const Z = A_.ezel; if (Z && Z.alpha > 0) { for (const dx of [1, 4]) { const b = P_(Z, dx, -5), u = b.u, ang = (dx === 1 ? -.25 : .35) * -b.dir;
+            g.save(); g.translate(b.x, b.y); g.rotate(ang); g.fillStyle = '#7b7b80'; g.beginPath(); g.ellipse(0, -5 * u, 1.6 * u, 5.5 * u, 0, 0, 7); g.fill();
+            g.fillStyle = '#d6b2b2'; g.beginPath(); g.ellipse(0, -5 * u, .7 * u, 4 * u, 0, 0, 7); g.fill(); g.fillStyle = '#2a2a2e'; g.fillRect(-1.4 * u, -10.8 * u, 2.8 * u, 1.4 * u); g.restore(); } }
+        });
+        yield* tabEnter(Object.keys(A_).map(r => [A_[r], spots[r][0], 80]), MX - 150 - W / 2);
+        for (const r in A_) { A_[r].face = spots[r][1]; const ps = spots[r][2]; if (ps !== 'stand') hold(A_[r], A_[r].pet === 'dobby' && ps !== 'down' ? 'up' : (A_[r].pet === 'dobby' ? 'lie' : ps)); }
+        if (A_.engel) { hold(A_.engel, 'up'); A_.engel.feet = FEET - 200; }
+        kam.face = 1; kam.head = .1;
+        const bob = fx('front', 0, () => { if (A_.engel) A_.engel.lift = 6 + Math.sin(cur.t * 1.6) * 7; });
         yield* tabLife(id, [
-          function* () { h.eyes = ''; yield* tween(2, p => { h.r = Math.sin(p * 16) * .08; }); h.r = 0; emote(pick(['tears', '!', 'heart']), 1.8, h); yield* wait(1.4); h.eyes = 'dicht'; },
+          function* () { h.eyes = ''; yield* tween(2, p => { h.r = Math.sin(p * 16) * .07; }); h.r = 0; emote(pick(['tears', '!', 'heart']), 1.8, h); yield* wait(1.4); h.eyes = 'dicht'; },
           function* () {   // the baby climbs out; Joseph puts her back
-            h.eyes = 'blij'; yield* tween(1.2, p => { h.feet = MY - 24 - 40 * ez(p); }); emote('!', 1.2); kam.eyes = 'groot';
-            yield* walkTo(MX - 80 - W / 2, 90); kam.head = .15; yield* tween(1, p => { h.feet = MY - 64 + 40 * ez(p); }); h.eyes = 'vies'; emote('dots', 1.5);
-            kam.eyes = ''; kam.head = .08; yield* walkTo(MX - 140 - W / 2, 70); kam.face = 1; h.eyes = 'dicht';
+            h.eyes = 'blij'; yield* tween(1.2, p => { h.feet = MY - 22 - 36 * ez(p); }); emote('!', 1.2); kam.eyes = 'groot';
+            yield* walkTo(MX - 90 - W / 2, 80); kam.head = .16; yield* tween(1, p => { h.feet = MY - 58 + 36 * ez(p); }); h.eyes = 'vies'; emote('dots', 1.5);
+            kam.eyes = ''; kam.head = .1; yield* walkTo(MX - 150 - W / 2, 60); kam.face = 1; h.eyes = 'dicht';
           },
-          function* () { if (!A_.engel) return; const E = A_.engel; yield* tween(4, p => { E.cx = MX - 10 + Math.sin(p * Math.PI * 2) * 160; E.face = Math.cos(p * Math.PI * 2) > 0 ? 1 : -1; }); E.cx = MX - 10; emote('notes', 2, E); },
-          function* () { const Hd = A_.herder; if (!Hd) return; yield* actorTo(Hd, cx - 330, 40); yield* wait(1.5); emote('?', 1.2, Hd); yield* actorTo(Hd, spots.herder[0], 40); Hd.face = 1; },
-          function* () { ST.star = 1; emote('sparks', 2); for (const r in A_) emote('!', 1.2, A_[r]); yield* wait(2.4); ST.star = 0; },
-          function* () { kam.eyes = 'dicht'; kam.mouth = .7; kam.head = -.1; yield* wait(1.5); kam.mouth = 0; kam.head = .08; kam.eyes = ''; },
-          function* () { const M = A_.maria; if (!M) return; hold(M, null); yield* petJump(M, 14, .3, MX + 70); emote('heart', 2, M); emote('heart', 2, h); yield* wait(2); yield* actorTo(M, spots.maria[0], 50); M.face = -1; hold(M, 'sit'); },
-          function* () { const a = pick(Object.values(A_)); yield* petFidget(a); },
+          function* () { if (!A_.engel) return; const E = A_.engel; yield* tween(5, p => { E.cx = MX + 4 + Math.sin(p * Math.PI * 2) * 150; E.face = Math.cos(p * Math.PI * 2) > 0 ? 1 : -1; }); E.cx = MX + 4; E.face = 1; emote('notes', 2, E); },
+          function* () { const Hd = A_.herder; if (!Hd) return; hold(Hd, null); yield* actorTo(Hd, cx - 200, 36); yield* wait(1.5); emote('?', 1.2, Hd); yield* actorTo(Hd, spots.herder[0], 36); Hd.face = 1; },
+          function* () { ST.star = 1; emote('sparks', 2); for (const r in A_) emote('!', 1.2, A_[r]); yield* wait(2.6); ST.star = 0; },
+          function* () { kam.eyes = 'dicht'; kam.mouth = .7; kam.head = -.08; yield* wait(1.5); kam.mouth = 0; kam.head = .1; kam.eyes = ''; },
+          function* () { const M = A_.maria; if (!M) return; hold(M, null); yield* actorTo(M, MX + 70, 40); M.face = -1; emote('heart', 2, M); emote('heart', 2, h); yield* wait(2.4); yield* actorTo(M, spots.maria[0], 40); M.face = -1; hold(M, 'sit'); },
+          function* () { const O = A_.os, Z = A_.ezel; const a = pick([O, Z].filter(Boolean)); if (!a) return; emote(pick(['zzz', 'heart', 'dots']), 2.5, a); yield* wait(2.5); },
           function* () { h.eyes = 'dicht'; emote('zzz', 4, h); yield* wait(4); },
         ]);
         stop(bob);
@@ -866,8 +923,18 @@
           R(cx + 160, FEET - 120, 46, 120, '#1e1e24'); g.fillStyle = '#444'; g.beginPath(); g.arc(cx + 183, FEET - 88, 15 + Math.max(0, Math.sin(cur.t * 12)) * 2, 0, 7); g.fill(); g.beginPath(); g.arc(cx + 183, FEET - 36, 10, 0, 7); g.fill();
         }));
         // bow ties for the animals (their best suit)
-        fx('front', 0, (g) => { for (const a of gang) { if (a.alpha <= 0) continue; const p = A.petPoint(a, 'head'), f = a.face > 0 ? -1 : 1, x = p.x - f * 10, y = p.y + 16;
-          g.fillStyle = '#111'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 8, y - 5); g.lineTo(x - 8, y + 5); g.closePath(); g.moveTo(x, y); g.lineTo(x + 8, y - 5); g.lineTo(x + 8, y + 5); g.closePath(); g.fill(); g.fillStyle = '#c0182c'; g.fillRect(x - 2, y - 2, 4, 4); } });
+        // under the chin, whatever pose they are in (A.petAt follows the eye of each frame)
+        const TIES = { wifi: [2.5, 6.5, '#111'], snoet: [2.5, 6.5, '#7a1530'], pippa: [2, 5.5, '#c0182c'], pebbels: [2, 5.5, '#1d3f8a'], dobby: [2.5, 6, '#c9a227'] };
+        fx('front', 0, (g) => { if (!A.petAt) return; for (const a of gang) { if (a.alpha <= 0) continue; const T0 = TIES[a.pet] || [2.5, 6, '#111'], q = A.petAt(a, T0[0], T0[1]), u = q.u;
+          g.save(); g.translate(q.x, q.y); g.rotate(q.r || 0); g.fillStyle = T0[2];
+          g.beginPath(); g.moveTo(0, 0); g.lineTo(-2.6 * u, -1.6 * u); g.lineTo(-2.6 * u, 1.6 * u); g.closePath(); g.moveTo(0, 0); g.lineTo(2.6 * u, -1.6 * u); g.lineTo(2.6 * u, 1.6 * u); g.closePath(); g.fill();
+          g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(-2.2 * u, -1.2 * u, .8 * u, .8 * u); g.fillStyle = T0[2]; g.fillRect(-.8 * u, -.8 * u, 1.6 * u, 1.6 * u); g.restore(); } });
+        // spotlights behind the party: beams sweeping the sky from behind the horizon
+        fx('sky', 0, (g) => { g.save(); g.globalCompositeOperation = 'lighter'; const cols = ['255,80,160', '80,200,255', '255,220,90', '150,255,170'];
+          for (let k = 0; k < 4; k++) { const bx = W * (.12 + k * .25), ang = Math.sin(cur.t * (.35 + k * .07) + k * 1.9) * .55 - Math.PI / 2, len = H * 1.1, wd = .07;
+            const gr = g.createLinearGradient(bx, FEET - 60, bx + Math.cos(ang) * len, FEET - 60 + Math.sin(ang) * len); gr.addColorStop(0, `rgba(${cols[k]},.35)`); gr.addColorStop(1, `rgba(${cols[k]},0)`);
+            g.fillStyle = gr; g.beginPath(); g.moveTo(bx, FEET - 60); g.lineTo(bx + Math.cos(ang - wd) * len, FEET - 60 + Math.sin(ang - wd) * len); g.lineTo(bx + Math.cos(ang + wd) * len, FEET - 60 + Math.sin(ang + wd) * len); g.closePath(); g.fill(); }
+          g.restore(); });
         // Heidi, more and more drunk: swaying, cheeks red, eyes going round
         const sway = fx('back', 0, () => { const k = drunkNow(); if (!h.busy) { h.r = Math.sin(cur.t * 1.7) * .09 * k; } h.blush = k > .2; if (!h.busy && k > .7 && h.eyes !== 'dicht') h.eyes = Math.sin(cur.t * .3) > 0 ? 'spiraal' : 'blij'; });
         const spotsX = [cx - 300, cx - 200, cx - 90, cx + 60, cx + 130];
@@ -2512,7 +2579,7 @@
          the painting all day, with little things happening; when the day is over the painting ends. */
       schilderij: { max: 1e9, run: function* () {
         const T = A.tableau && A.tableau(); if (!T) return;
-        cur.itemOff = (it, layer, sx, y, w, h) => layer === 2 && sx + w > -40 && sx < W + 40 ? { y: 4000 } : null;   // the grass in view is free for the painting
+        cur.itemOff = () => ({ y: 6000 });   // no ordinary elements: all eyes on the painting (sky, panorama and hills stay)
         A.log && A.log('event', 'Levend schilderij: ' + T.name + '.');
         yield* (TAB[T.id] || TAB.kerststal)(T.id);
       } },

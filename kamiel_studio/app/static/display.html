@@ -430,7 +430,18 @@ function hatAt(pet, ph) {
   } catch (e) { }
   let top = ey;
   for (let x = ex; x <= ex + 4; x++) for (let y = 0; y < ey; y++) { const r = fr.rows[y] || ''; if (r[x] && r[x] !== '.') { top = Math.min(top, y); break; } }
-  return (hatCache[key] = [ex + 2, top]);
+  const res = [ex + 2, top]; res.ex = ex; res.ey = ey;
+  return (hatCache[key] = res);
+}
+// a point on a pet relative to its eye, in its own pixels (dx > 0 = towards its back, dy > 0 = down), in whatever pose it is:
+// for things they wear (a veil, horns, a bow tie, wings). dir = the way its head looks on the screen (1 = right)
+function petAt(o, dx, dy) {
+  const ph = o.pose === 'walk' ? 'walk' + (mod(Math.floor(o.wt || 0), 4) + 1) : (o.pose || 'stand');
+  const art = PETART[o.pet], q = hatAt(o.pet, ph), u = PET_U * (o.s || 1), w = art.w * u, h = art.h * u;
+  const X = q.ex + dx, Y = q.ey + dy, fl = (o.face > 0 ? -1 : 1) * (o.sx || 1);
+  const x = (-w / 2 + (X + .5) * u) * fl, y = (-h + (Y + .5) * u) * (o.sq || 1);
+  const r = o.r || 0, cr = Math.cos(r), sr = Math.sin(r);
+  return { x: o.cx + x * cr - y * sr, y: o.feet - (o.lift || 0) + u + x * sr + y * cr, u, dir: o.face > 0 ? 1 : -1, top: q[1] - q.ey, r };
 }
 function petHat(g, o) {
   if (!o.pet || o.alpha === 0 || !PETART[o.pet]) return;
@@ -3114,7 +3125,7 @@ EV = KamielEvents.create({
   sky: () => lastSun || lastMoon,
   moon: () => lastMoon,
   openTelescope: () => openTelescope(),
-  bed: BED, sleepwalkMin: () => sleepwalkMin, bel: () => belState(), tableau: () => tableauNow(), pieceImg,
+  bed: BED, sleepwalkMin: () => sleepwalkMin, bel: () => belState(), tableau: () => tableauNow(), pieceImg, petAt,
   // a full-moon night: the moon (nearly) full this evening, so the pets act strange and a nightmare may come
   fullMoon: (d) => { const e = new Date(d); e.setHours(22, 0, 0, 0); const ph = moonPos(e).phase; return Math.abs(ph - .5) < .034 || params.get('volle') === '1'; },
   night: () => isDark(now()),
