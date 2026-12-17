@@ -140,7 +140,7 @@ DEFAULT_SETTINGS = {
     # feast days and birthdays: much more happens, with decorations and events of their own
     "feest": {"on": True, "boost": 3, "v": 2,
               "days": [],   # your own days (birthdays, your days as a couple) are filled in in the Studio and live only in /data
-              "kamiel": "2026-03-15", "xmas_snow": True,   # light snow every evening from 1 December to 6 January   # Kamiel's own birthday (the year he was born: he turns a year older every year)
+              "kamiel": "2026-03-15", "xmas_snow": True, "tableaux_off": [], "tableau_msgs": True,   # living paintings (and their messages)   # light snow every evening from 1 December to 6 January   # Kamiel's own birthday (the year he was born: he turns a year older every year)
               "holidays": {"halloween": True, "kerst": True, "nieuwjaar": True, "pasen": True, "valentijn": True, "sinterklaas": True,
                            "kamiel": True, "gentsefeesten": True, "carnaval": True, "nationale": True, "schooldag": True}},
     # halls: now and then a place is a room (museum, disco, observatory, or one of your own)
@@ -1436,6 +1436,12 @@ async def api_edit_asset(request):
                     a["gaze"] = body["gaze"]
                 if body.get("clouds") in ("voor", "tussen", "achter"):   # sky objects: in front of, between or behind the clouds
                     a["clouds"] = body["clouds"]
+                if "tableau_piece" in body:   # a piece of a living painting (replaces the drawn one); never in the world itself
+                    v = str(body["tableau_piece"] or "")
+                    if v in TABLEAU_PIECES:
+                        a["tableau_piece"] = v
+                    else:
+                        a.pop("tableau_piece", None)
                 if "kamiel_house" in body:   # Kamiel's own house for bedtime: only one element can be it
                     a["kamiel_house"] = bool(body["kamiel_house"]) and a.get("kind") in ("grond", "horizon")
                     if a["kamiel_house"]:
@@ -1794,6 +1800,10 @@ async def api_settings(request):
                 f["on"] = bool(b["on"])
             if "xmas_snow" in b:
                 f["xmas_snow"] = bool(b["xmas_snow"])
+            if isinstance(b.get("tableaux_off"), list):
+                f["tableaux_off"] = [x for x in b["tableaux_off"] if x in TABLEAUX]
+            if "tableau_msgs" in b:
+                f["tableau_msgs"] = bool(b["tableau_msgs"])
             if "boost" in b:
                 f["boost"] = max(1, min(6, int(b["boost"] or 3)))
             if isinstance(b.get("days"), list):
@@ -4470,6 +4480,116 @@ async def fully_cmd(cmd, **extra):
         return None, type(e).__name__
 
 
+# ---------- living paintings: the messages (the paintings themselves are drawn on the tablet) ----------
+TABLEAUX = ("kerststal", "avondmaal", "oudjaar", "schreeuw", "adam")
+TABLEAU_PIECES = ("kerst_stal", "kerst_kribbe", "kerst_ster", "avondmaal_zaal", "avondmaal_tafel", "oudjaar_bar",
+                  "schreeuw_lucht", "schreeuw_brug", "adam_heuvel", "adam_mantel")
+XMAS_TEXTS = [
+    "🎄 Zalig kerstfeest! Groetjes uit de stal van Jozef (Kamiel), Maria (Snoet) en het kindeke (Heidi, voor één keer heilig). De rest van de bende speelt engel, herder, os en ezel.",
+    "🎄 Vrolijk kerstfeest van Kamiel en co! Heidi ligt al sinds gisteren braaf in de kribbe. Dat is op zich al een kerstwonder.",
+    "🎄 Zalig kerstmis! De ster staat boven de stal, het stro kriebelt en Wifi wil per se herder zijn. Veel liefs uit de kerststal.",
+]
+NEWYEAR_TEXTS = [
+    "🎆 GELUKKIG NIEUWJAAR! 🥂 Kamiel, Heidi, Wifi, Snoet, Pippa, Pebbels en Dobby wensen jullie een prachtig {jaar}: veel gezondheid, veel knuffels en vuurwerk dat pas afgaat als het mag.",
+    "🎆 Gelukkig {jaar}! Op een jaar vol zon, zachte wol en volle voederbakken. Proost van de hele bende! 🥂",
+    "🥂 Zalig nieuwjaar! We hebben de hele dag geoefend en nu is het eindelijk {jaar}. Heidi heeft beloofd dit jaar lief te zijn (ze lachte erbij).",
+]
+DRUNK_TEXTS = [
+    "heyyy 🥂🥂 jullie zijn echt mijn beste vriendn ik zweer het",
+    "wie heeft heidi haar kroontje gezien?? ze is er heel verdrietig om",
+    "GELUKKG NIEUWJAAR nog eens want ik weet nie meer of ik het al gezegd had",
+    "dobby is op de tafel gaan dansen en de tafel is nu stuk oeps",
+    "ik zie twee manen. is da normaal",
+    "heidi zegt dat ze de koningin is van de nacht. ik geloof haar eigenlijk",
+    "wifi heeft al het vuurwerk opgestoken om 3 uur deze middag. ALLES",
+    "kunnen jullie ons komen halen we weten nie meer waar we wonen 🦙",
+    "ik heb heidi een knuffel gegeven en ze heeft nie gespuwd. 2027 wordt ons jaar",
+    "pippa is in slaap gevallen in de chips",
+    "jullie zijn de liefste mensen van de hele wereld en ook van daarbuiten",
+]
+
+
+def tableau_on(s, which):
+    f = s.get("feest") or {}
+    return f.get("on", True) and f.get("tableau_msgs", True) and which not in (f.get("tableaux_off") or [])
+
+
+async def send_tableau(what):
+    """kerst: the Christmas message with a photo of the stable; nieuwjaar: the New Year message; dronken: the drunk texts."""
+    s = load_db()["settings"]
+    year = time.localtime().tm_year
+    if what == "kerst":
+        pic = await take_picture()
+        await tg_broadcast(random.choice(XMAS_TEXTS), pic)
+    elif what == "nieuwjaar":
+        await tg_broadcast(random.choice(NEWYEAR_TEXTS).replace("{jaar}", str(year if time.localtime().tm_mon == 1 else year + 1)))
+    elif what == "dronken":
+        db = load_db()
+        bg = None
+        pano = (db.get("panorama") or {}).get("file")
+        if pano and os.path.exists(os.path.join(MEDIA, pano)):
+            try:
+                bg = open(os.path.join(MEDIA, pano), "rb").read()
+            except OSError:
+                bg = None
+        off = set((s.get("events") or {}).get("off") or [])
+        pets = [p for p in ("wifi", "snoet", "pippa", "pebbels", "dobby") if p not in off]
+        stamp = time.strftime("%d %m '%y  %H:%M")
+        pic = await run_blocking(photobomb.drunkshot, bg, pets, stamp, None)
+        lines = random.sample(DRUNK_TEXTS, 3)
+        await tg_broadcast(lines[0], pic)
+        for ln in lines[1:]:
+            await asyncio.sleep(random.uniform(20, 70))
+            await tg_broadcast(ln)
+
+
+async def tableau_loop():
+    """Christmas morning at 10:00, New Year at midnight, and (always) the drunk texts somewhere between 01:00 and 03:30."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            s = load_db()["settings"]
+            lt = time.localtime()
+            md, m, y = f"{lt.tm_mon:02d}-{lt.tm_mday:02d}", lt.tm_hour * 60 + lt.tm_min, lt.tm_year
+            drunk_at = 60 + random.Random(f"dronken {y}").randint(0, 150)
+            todo = None
+            if md == "12-25" and 600 <= m < 660 and tableau_on(s, "kerststal"):
+                todo = ("kerst", f"kerst {y}")
+            elif md == "01-01" and m < 20 and tableau_on(s, "oudjaar"):
+                todo = ("nieuwjaar", f"nieuwjaar {y}")
+            elif md == "01-01" and drunk_at <= m < drunk_at + 60 and tableau_on(s, "oudjaar"):
+                todo = ("dronken", f"dronken {y}")
+            if not todo:
+                continue
+            db = load_db()
+            sent = db.setdefault("tableau_sent", [])
+            if todo[1] in sent:
+                continue
+            sent.append(todo[1]); db["tableau_sent"] = sent[-12:]; save_db(db, bump=False)
+            log("event", {"kerst": "Kerstbericht verstuurd.", "nieuwjaar": "Nieuwjaarsbericht verstuurd.", "dronken": "De bende stuurde dronken berichtjes."}[todo[0]])
+            await send_tableau(todo[0])
+        except Exception as e:
+            log("fout", "Levende schilderijen: " + str(e))
+
+
+async def api_tableau_test(request):
+    b = await request.json() if request.can_read_body else {}
+    what = b.get("what")
+    if what not in ("kerst", "nieuwjaar", "dronken"):
+        return web.json_response({"ok": False}, status=400)
+    asyncio.ensure_future(send_tableau(what))
+    return web.json_response({"ok": True})
+
+
+async def api_drunk_preview(request):
+    db = load_db(); bg = None
+    pano = (db.get("panorama") or {}).get("file")
+    if pano and os.path.exists(os.path.join(MEDIA, pano)):
+        bg = open(os.path.join(MEDIA, pano), "rb").read()
+    data = await run_blocking(photobomb.drunkshot, bg, None, time.strftime("%d %m '%y  %H:%M"), None)
+    return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 # ---------- the front door ----------
 DOOR_TEXTS = [
     "Hallo! Ik wou jullie effe laten weten dat de voordeur al {min} minuten openstaat. 🚪",
@@ -4854,6 +4974,8 @@ def make_studio():
     app.router.add_post("/api/rule-test", api_rule_test)
     app.router.add_post("/api/door-test", api_door_test)
     app.router.add_get("/api/bel-preview", api_bel_preview)
+    app.router.add_post("/api/tableau-test", api_tableau_test)
+    app.router.add_get("/api/drunk-preview", api_drunk_preview)
     app.router.add_get("/api/services", api_services)
     app.router.add_get("/api/logboek", api_log_get)
     app.router.add_get("/api/tablet-status", api_tablet_status_get)
@@ -4947,6 +5069,7 @@ async def main():
     asyncio.ensure_future(screen_guard_loop())
     asyncio.ensure_future(frozen_guard_loop())
     asyncio.ensure_future(door_loop())
+    asyncio.ensure_future(tableau_loop())
     asyncio.ensure_future(charge_loop())
     asyncio.ensure_future(phone_loop())
     asyncio.ensure_future(presence_loop())

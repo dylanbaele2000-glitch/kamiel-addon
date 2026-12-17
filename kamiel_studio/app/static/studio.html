@@ -990,6 +990,12 @@ details.fold.sub>summary{font-size:15px}
         <div><b style="font-size:14px">Kamiels verjaardag</b>
           <p class="hint" style="margin-top:4px">Eén keer per jaar wordt Kamiel zelf een jaar ouder: slingers, ballonnen, een kroontje, alle huisdieren met een feesthoedje, een taart met een kaarsje per jaar... en Heidi die de taart probeert te stelen. Het jaartal is het jaar waarin hij "geboren" is.</p>
           <label class="field" for="fKamiel">Geboortedag<input type="date" id="fKamiel" style="max-width:200px"></label></div>
+        <div><b style="font-size:14px">Levende schilderijen</b>
+          <p class="hint" style="margin-top:4px">Op deze dagen wandelt Kamiel niet: hij en de dieren vormen de hele dag een levend schilderij op het panorama, met genoeg beweging. 's Nachts gaat het scherm gewoon uit, maar zonder slaapritueel. Elk stuk (de stal, de tafel…) kan je vervangen door een eigen element: open het element en kies bij "Levend schilderij" welk stuk het is. Zien hoe het eruitziet? Zet achter het adres van de tablet <code>?schilderij=kerststal</code> (of avondmaal, oudjaar, schreeuw, adam).</p>
+          <div id="fTab"></div>
+          <label class="sw"><input type="checkbox" id="fTabMsg"><span><b>Berichtjes via Telegram</b><span>Het kerstbericht, het nieuwjaarsbericht en de dronken berichtjes.</span></span></label>
+          <div class="row"><button type="button" data-tabtest="kerst">Test: kerstbericht</button><button type="button" data-tabtest="nieuwjaar">Test: nieuwjaarsbericht</button><button type="button" data-tabtest="dronken">Test: dronken berichtjes</button><span class="status" id="fTabStatus" role="status"></span></div>
+          <img id="fDrunkImg" class="bombimg" alt="Voorbeeld van de brakke foto" hidden></div>
         <div><b style="font-size:14px">Feestdagen</b><div class="days" id="fHol" style="margin-top:6px"></div>
           <p class="hint" style="margin-top:6px">Gentse Feesten: lampionnen boven het scherm, een kermis met reuzenrad en draaimolen aan de horizon, een lampionnenstoet en smoutebollen; op de laatste avond vuurwerk. Carnaval: confetti, slingers, een rode neus en een stoet met prinses Heidi op een praalwagen. 21 juli: driekleur, vliegtuigjes die de vlag in de lucht tekenen, een defilé en 's avonds vuurwerk. Eerste schooldag: de schoolbel, een boekentas en de hele klas op weg. Sinterklaas komt langs op zijn witte paard, dat de wortel uit Kamiels schoen eet.</p></div>
         <p class="hint">Uitproberen: met <b>▶</b> in de lijst met gebeurtenissen hieronder. De versiering zie je op de tablet met <code>?feest=verjaardag</code> (of halloween, kerst, nieuwjaar, pasen, valentijn, sinterklaas, kamiel, gentsefeesten, carnaval, nationale, schooldag) achter het adres.</p>
@@ -1252,7 +1258,7 @@ function badges(a) {
   if (a.active === false) b.push('uit');
   if (a.rare === 'zeldzaam') b.push('★'); if (a.rare === 'heelzeldzaam') b.push('★★');
   (a.weather || []).forEach(w => b.push((WX.find(x => x[0] === w) || ['', ''])[1]));
-  if (a.kamiel_house) b.push('🏠'); if (a.sign) b.push('🪧'); if (a.tv) b.push('📺'); if (a.grass_only) b.push('🌱');
+  if (a.kamiel_house) b.push('🏠'); if (a.tableau_piece) b.push('🖼️'); if (a.sign) b.push('🪧'); if (a.tv) b.push('📺'); if (a.grass_only) b.push('🌱');
   if (a.stack) b.push('⬆ stapelt'); if (a.carry) b.push('⬇ draagt');
   if (a.period && a.period !== 'altijd') b.push((PERIOD_NL.find(p => p[0] === a.period) || ['', ''])[1]);
   if (a.kind === 'kader' && !a.hole) b.push('⚠ geen fotovlak');
@@ -1318,6 +1324,9 @@ function openEl(id) {
           ${isWolk ? '' : sw('stack', a.stack, 'Kan op iets anders staan', 'Verschijnt soms bovenop een element dat kan dragen, met een logische grootte.')}
           ${sw('carry', a.carry, 'Kan iets dragen', isWolk ? 'Er kan soms iets op deze wolk staan.' : 'Er kan soms iets op staan (ook de muziek-tv).')}
         </section>
+        <section class="sect"><h3>Levend schilderij</h3><label class="field">Is dit een deel van een levend schilderij?
+          <span>Dan vervangt het mijn getekende versie op die dag, en staat het verder nooit in de wereld.</span>
+          <select data-sel="tableau_piece">${TAB_PIECES.map(([v, l]) => `<option value="${v}"${(a.tableau_piece || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></section>
         ${a.kind === 'grond' || a.kind === 'horizon' ? `<section class="sect"><h3>Kamiels huis</h3>${sw('kamiel_house', a.kamiel_house, 'Dit is Kamiels huis', 'Hier gaat hij slapen bij het slaapritueel, in plaats van het getekende huisje. Het verschijnt dan niet meer gewoon in de wereld, enkel bij bedtijd. Trek hieronder een kader rond de deur en kies bij dat kader "Deur"; de andere ramen gaan branden als hij binnen is.')}</section>` + winSection(a) : ''}
         ${isWolk ? '' : `<section class="sect"><h3>Tikken</h3>
           <div class="opt"><span class="lbl">Bij tikken op dit element</span><select data-sel="tap" style="max-width:360px"><option value="niets">Niets</option><option value="vertrek" ${tapVal === 'vertrek' ? 'selected' : ''}>Toon het vertrekbord</option>${SCRIPTS.map(e => `<option value="script:${e.id}" ${tapVal === 'script:' + e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
@@ -1406,6 +1415,7 @@ $('elDlg').addEventListener('change', (e) => {
   }
   if (t.dataset.sw) return patchEl({ [t.dataset.sw]: t.checked }, t.dataset.sw === 'sign' || t.dataset.sw === 'kamiel_house');
   if (t.dataset.text) return patchEl({ [t.dataset.text]: t.value });
+  if (t.dataset.sel === 'tableau_piece') return patchEl({ tableau_piece: t.value }, true);
   if (t.dataset.sel === 'tap') { const v = t.value; return patchEl({ tap: v.startsWith('script:') ? { action: 'script', entity: v.slice(7) } : { action: v } }); }
   if (t.dataset.sel === 'period' || t.matches('[data-pf],[data-pt]')) {
     const dlg = $('elDlg'), pe = dlg.querySelector('[data-sel=period]').value;
@@ -1495,6 +1505,8 @@ async function renderSettings() {
   const CATN = { film: 'Film', verhaal: 'Verhaaltje', feest: 'Op feestdagen', muziek: 'Op muziek', lama: 'Elke dag', dier: 'Huisdier', maan: 'Bij volle maan', vaak: 'Vaak', soms: 'Soms' };
   $('eStories').value = E.stories_per_week === undefined ? 3 : E.stories_per_week; $('eFilms').value = E.films_per_week === undefined ? 2 : E.films_per_week; $('eAurora').value = E.aurora_chance === undefined ? 15 : E.aurora_chance;
   const F = s.feest || {}; $('fOn').checked = F.on !== false; $('fBoost').value = String(F.boost || 3); $('fKamiel').value = F.kamiel || '2026-03-15'; $('fSnow').checked = F.xmas_snow !== false;
+  $('fTab').innerHTML = TABLEAUX.map(([id, n, d]) => `<label class="sw"><input type="checkbox" data-tab="${id}"${(F.tableaux_off || []).includes(id) ? '' : ' checked'}><span><b>${n}</b><span>${d}</span></span></label>`).join('');
+  $('fTabMsg').checked = F.tableau_msgs !== false;
   FDAYS = JSON.parse(JSON.stringify(F.days || [])); renderFDays();
   const HOL = [['halloween', 'Halloween (31/10)'], ['kerst', 'Kerstmis (24–26/12)'], ['nieuwjaar', 'Nieuwjaar (31/12–1/1)'], ['pasen', 'Pasen'], ['valentijn', 'Valentijn (14/2)'], ['sinterklaas', 'Sinterklaas (5–6/12, met zijn paard)'], ['kamiel', 'Kamiels verjaardag'], ['gentsefeesten', 'Gentse Feesten (10 dagen rond 21/7)'], ['carnaval', 'Carnaval'], ['nationale', 'Nationale feestdag (21/7)'], ['schooldag', 'Eerste schooldag (1/9)']];
   $('fHol').innerHTML = HOL.map(([k, n]) => `<label><input type="checkbox" class="fH" data-k="${k}" ${(F.holidays || {})[k] === false ? '' : 'checked'}> ${n}</label>`).join('');
@@ -1589,7 +1601,8 @@ $('setForm').addEventListener('submit', async (e) => {
     windows: Object.fromEntries([...document.querySelectorAll('.wOn')].map(el => [el.dataset.k, el.checked])),
     window_titles: Object.fromEntries([...document.querySelectorAll('.wTitle')].map(el => [el.dataset.k, el.value])),
     window_close: +$('sWinClose').value, window_layout: $('sWinLayout').value,
-    feest: { on: $('fOn').checked, boost: +$('fBoost').value || 3, kamiel: $('fKamiel').value || '2026-03-15', xmas_snow: $('fSnow').checked, days: readFDays(), holidays: Object.fromEntries([...document.querySelectorAll('.fH')].map(e => [e.dataset.k, e.checked])) },
+    feest: { on: $('fOn').checked, boost: +$('fBoost').value || 3, kamiel: $('fKamiel').value || '2026-03-15', xmas_snow: $('fSnow').checked,
+      tableaux_off: [...document.querySelectorAll('#fTab [data-tab]')].filter(x => !x.checked).map(x => x.dataset.tab), tableau_msgs: $('fTabMsg').checked, days: readFDays(), holidays: Object.fromEntries([...document.querySelectorAll('.fH')].map(e => [e.dataset.k, e.checked])) },
     outfit_mode: $('sOutMode').value, kamiel_tap: $('sKTap').checked ? 'kleerkast' : 'niets',
     outfits_off: $('oTiles').children.length ? [...document.querySelectorAll('.oOn')].filter(e => !e.checked).map(e => e.dataset.o) : undefined,
     osd_entities: [0, 1, 2].map(l => [...document.querySelectorAll('.osdsel:not([data-side])[data-l="' + l + '"]')].map(e => e.value).filter(Boolean)).filter(l => l.length),
@@ -1913,6 +1926,12 @@ $('dbBombTry').addEventListener('click', () => {
     if (q.h < .05) { dbSpots.pop(); dbDrawSpots(); status($('dbSpotStatus'), 'Sleep omhoog: van de voeten tot het hoofd.', 'err'); return; }
     q.x = +q.x.toFixed(4); q.y = +q.y.toFixed(4); q.h = +q.h.toFixed(4); dbSaveSpots(`Bewaard: ${dbSpots.length} plek(ken).`); });
 }
+document.querySelectorAll('[data-tabtest]').forEach(btn => btn.addEventListener('click', async () => {
+  const what = btn.dataset.tabtest;
+  const r = await fetch('api/tableau-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what }) });
+  status($('fTabStatus'), r.ok ? { kerst: 'Verstuurd (met een foto van het scherm, als de tablet aan staat).', nieuwjaar: 'Verstuurd.', dronken: 'Ze sturen drie berichtjes, het laatste pas na een minuutje of twee. Hieronder een brakke foto zoals ze die sturen.' }[what] : 'Testen lukte niet (is Telegram gekoppeld?).', r.ok ? 'ok' : 'err');
+  if (what === 'dronken') { const im = $('fDrunkImg'); im.onload = () => { im.hidden = false; }; im.src = 'api/drunk-preview?n=' + Date.now(); }
+}));
 $('dbSave').addEventListener('click', async () => {
   const b = dbBody();
   if (b.doorbell.on && !b.doorbell.trigger) { status($('dbStatus'), 'Kies eerst de bel (de entiteit die verandert als er gebeld wordt).', 'err'); return; }
@@ -1924,6 +1943,14 @@ $('dbTest').addEventListener('click', async () => {
   const r = await fetch('api/rule-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doorbell: true, actions: [] }) });
   status($('dbStatus'), r.ok ? 'Ding dong! Kijk op de tablet (binnen een paar seconden).' : 'Testen lukte niet.', r.ok ? 'ok' : 'err');
 });
+const TAB_PIECES = [['', 'Nee'], ['kerst_stal', 'Kerststal: de stal'], ['kerst_kribbe', 'Kerststal: de kribbe'], ['kerst_ster', 'Kerststal: de ster'],
+  ['avondmaal_zaal', 'Laatste Avondmaal: de zaal (achtergrond)'], ['avondmaal_tafel', 'Laatste Avondmaal: de tafel'], ['oudjaar_bar', 'Oudejaar: de bar'],
+  ['schreeuw_lucht', 'De schreeuw: de lucht'], ['schreeuw_brug', 'De schreeuw: de brug'], ['adam_heuvel', 'Schepping van Adam: de heuvel'], ['adam_mantel', 'Schepping van Adam: de rode mantel']];
+const TABLEAUX = [['kerststal', 'Levende kerststal', '24/12 vanaf de ochtend tot 25/12 \'s avonds. Heidi is het kindje, Kamiel Jozef, Snoet Maria; de anderen zijn engel, herder, os en ezel. Op kerstochtend (10 u) een berichtje met een foto.'],
+  ['avondmaal', 'Het Laatste Avondmaal', 'Paaszondag: iedereen achter één lange tafel, Heidi in het midden (Leonardo da Vinci).'],
+  ['oudjaar', 'Oudejaarsfeest', '31/12 vanaf de ochtend tot 1/1 4 u: in hun mooiste pak, Heidi vanaf de middag zichtbaar dronken, te vroeg vuurwerk; om middernacht een nieuwjaarsbericht, en later die nacht dronken berichtjes met een brakke foto.'],
+  ['schreeuw', 'De schreeuw', 'Elke vrijdag de 13de: Pippa schreeuwt op de brug onder een brandende lucht, Kamiel en Heidi wandelen onverstoorbaar voorbij (Munch).'],
+  ['adam', 'De schepping van Adam', '1 april: Kamiel ligt op de heuvel, Heidi zweeft in haar rode mantel, hun hoeven raken elkaar bijna (Michelangelo).']];
 const drLines = (id) => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
 const drBody = () => ({ door: { on: $('drOn').checked, entity: $('drEnt').value.trim(), telegram: $('drTg').checked, open_min: +$('drOpen').value || 3,
   repeat_min: Math.max(0, +$('drRep').value || 0), cold: $('drCold').value === '' ? 12 : +$('drCold').value, texts: drLines('drTexts'), texts_cold: drLines('drTextsCold'),

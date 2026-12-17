@@ -147,3 +147,77 @@ def photobomb(jpeg, spots=None, pets=None, seed=None):
         return out.getvalue()
     except Exception:
         return jpeg
+
+
+def drunkshot(background=None, pets=None, stamp="", seed=None):
+    """A terrible party photo for the drunk texts on New Year's night: taken with the flash, crooked, shaky, out of focus,
+    Heidi much too close and half out of the picture, a finger over the corner. JPEG bytes."""
+    rng = random.Random(seed)
+    W, H = 640, 480
+    if background:
+        try:
+            bg = Image.open(io.BytesIO(background)).convert("RGB")
+            bw, bh = bg.size
+            ch = min(bh, int(bw * H / W))
+            x0 = rng.randint(0, max(0, bw - int(ch * W / H)))
+            bg = bg.crop((x0, bh - ch, x0 + int(ch * W / H), bh)).resize((W, H))
+        except Exception:
+            bg = None
+    else:
+        bg = None
+    if bg is None:
+        bg = Image.new("RGB", (W, H), (34, 26, 44))
+    arr = np.asarray(bg).astype(np.float32) * .3   # a dark night behind the flash
+    yy, xx = np.mgrid[0:H, 0:W]
+    fx, fy = W * (.45 + rng.random() * .1), H * .45
+    flash = np.exp(-(((xx - fx) / (W * .55)) ** 2 + ((yy - fy) / (H * .6)) ** 2))
+    photo = Image.fromarray(np.clip(arr * (1 + flash[..., None] * 1.2), 0, 255).astype(np.uint8))
+    lights = Image.new("RGBA", (W, H), (0, 0, 0, 0)); dl = ImageDraw.Draw(lights)   # party lights in the back, out of focus
+    for i in range(14):
+        x, y, r = rng.randint(0, W), rng.randint(20, int(H * .45)), rng.randint(8, 18)
+        dl.ellipse([x - r, y - r, x + r, y + r], fill=rng.choice([(255, 80, 140, 150), (80, 200, 255, 150), (255, 220, 80, 150), (140, 255, 140, 140)]))
+    photo = Image.alpha_composite(photo.convert("RGBA"), lights.filter(ImageFilter.GaussianBlur(5))).convert("RGB")
+    pets = [p for p in (pets or list(PET_S)) if p in PET_S] or ["wifi"]
+
+    def put(spr, cx, feet, height, flip=False, rot=0.0, bright=1.0):
+        nonlocal photo
+        sc = height / spr.height
+        s = spr.resize((max(2, int(spr.width * sc)), max(2, int(height))), Image.NEAREST)
+        if flip:
+            s = s.transpose(Image.FLIP_LEFT_RIGHT)
+        if rot:
+            s = s.rotate(rot, expand=True, resample=Image.BICUBIC)
+        a = np.asarray(s).astype(np.float32)
+        a[..., :3] = np.clip(a[..., :3] * bright + 30 * (bright - 1), 0, 255)   # the flash: much too bright up front
+        s = Image.fromarray(a.astype(np.uint8), "RGBA")
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        layer.paste(s, (int(cx - s.width / 2), int(feet - s.height)), s)
+        photo = Image.alpha_composite(photo.convert("RGBA"), layer).convert("RGB")
+
+    put(_llama("kamiel"), W * (.34 + rng.random() * .08), H * 1.08, H * .82, flip=rng.random() < .5, rot=rng.uniform(-8, 8), bright=1.25)
+    name = rng.choice(pets)
+    spr, _ = _pet(name, rng.choice(["stand", "sit"]))
+    put(spr, W * (.55 + rng.random() * .1), H * 1.04, H * .42, flip=rng.random() < .5, bright=1.35)
+    # Heidi: much too close, half out of the picture, tilted
+    put(_llama("heidi"), W * (.9 + rng.random() * .06), H * 1.32, H * 1.25, flip=False, rot=rng.uniform(12, 24), bright=1.5)
+    # shaky hands: a double image, then out of focus
+    dx, dy = rng.randint(6, 14), rng.randint(-5, 5)
+    ghost = photo.transform(photo.size, Image.AFFINE, (1, 0, -dx, 0, 1, -dy))
+    photo = Image.blend(photo, ghost, .45).filter(ImageFilter.GaussianBlur(1.6))
+    # a finger over the corner
+    fin = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(fin).ellipse([-90, H - 170, 120, H + 80], fill=230)
+    fin = fin.filter(ImageFilter.GaussianBlur(28))
+    photo = Image.composite(Image.new("RGB", (W, H), (150, 70, 60)), photo, fin)
+    # crooked, grainy, the date of the camera
+    photo = photo.rotate(rng.uniform(-9, 9), resample=Image.BICUBIC, fillcolor=(10, 8, 12))
+    a = np.asarray(photo).astype(np.float32)
+    a += np.random.default_rng(rng.randrange(1 << 30)).normal(0, 9, a.shape)
+    photo = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    if stamp:
+        d = ImageDraw.Draw(photo)
+        for ox, oy, col in ((2, 2, (60, 20, 0)), (0, 0, (255, 150, 40))):
+            d.text((W - 170 + ox, H - 34 + oy), stamp, fill=col)
+    out = io.BytesIO()
+    photo.save(out, "JPEG", quality=70)
+    return out.getvalue()

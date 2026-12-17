@@ -244,7 +244,11 @@ const sizeOk = (a) => Array.isArray(a.size) && a.size[0] > 0 && a.size[1] > 0;
 world.assets.filter(a => a.active !== false && !sizeOk(a)).forEach(a => setTimeout(() => window.tlog && window.tlog('fout', 'Element "' + (a.label || a.id) + '" heeft geen geldige maat en wordt overgeslagen.'), 3000));
 // Kamiel's own house (Studio: "Dit is Kamiels huis"): only there at bedtime, never placed in the world
 const HOUSE = (() => { const a = world.assets.find(x => x.kamiel_house && sizeOk(x) && x.files && x.files.main); if (!a) return null; const o = Object.assign({}, a); lazy(o, 'img', 'media/' + a.files.main, a.label || a.id); return o; })();
-const OBJ = world.assets.filter(a => a.kind !== 'wolk' && a.active !== false && sizeOk(a) && !a.kamiel_house).map(a => {
+// pieces of the living paintings (Studio: "Deel van een levend schilderij"): only there on those days, never placed in the world
+const PIECES = {};
+for (const a of world.assets) if (a.tableau_piece && sizeOk(a) && a.files && a.files.main && !PIECES[a.tableau_piece]) { const o = Object.assign({}, a); lazy(o, 'img', 'media/' + a.files.main, a.label || a.id); PIECES[a.tableau_piece] = o; }
+const pieceImg = (id) => { const o = PIECES[id]; return o && ready(o.img) ? o.img : null; };
+const OBJ = world.assets.filter(a => a.kind !== 'wolk' && a.active !== false && sizeOk(a) && !a.kamiel_house && !a.tableau_piece).map(a => {
   const o = Object.assign({}, a, { vimg: {}, maskImg: null });
   (a.colors || []).forEach(c => { if (a.files['kleur_' + c]) lazy(o.vimg, c, 'media/' + a.files['kleur_' + c]); });
   lazy(o, 'img', 'media/' + a.files.main, a.label || a.id);
@@ -1452,6 +1456,7 @@ function schedule() {
   if (remShown && !params.get('r') && !KamielReminder.isActive(remShown, d)) remShown = null;
   if (calm()) return;   // the quiet mode (a rule, or 'niet storen'): no walking, no events
   bedCheck(d);
+  tableauCheck();
   if (RCP.on || BED.mode) return;   // cooking (Kamiel stands by the recipe) or bedtime: no walking, no other events
   airTick();
   EV.check(d);
@@ -1739,12 +1744,12 @@ function doorAct(a) {
   if (a.what === 'open') draftGust();
   else if (a.what === 'thuis') {
     doorHold = Date.now() + ((a.minutes || 2) * 60 + 30) * 1000; screen(true, 'voordeur'); draftGust();
-    if (!RCP.on && !filmNow()) EV.request('deurblaf');
+    if (!RCP.on && !filmNow() && !tableauNow()) EV.request('deurblaf');
   }
   else if (a.what === 'thuis_ok') { doorHold = 0; lastMotion = Date.now(); }
   else if (a.what === 'leeg') { doorHold = 0; if (!RCP.on) screen(false, 'niemand kwam thuis door de voordeur'); }
   else if (a.what === 'nacht') {
-    if (sleepwalking || RCP.on || filmNow()) return;
+    if (sleepwalking || RCP.on || filmNow() || tableauNow()) return;
     sleepwalkMin = a.minutes || 20; walkHold = Date.now() + 120000; sleepwalking = true;
     screen(true, "voordeur 's nachts"); EV.request('slaapwandel');
   }
@@ -2730,8 +2735,39 @@ const BED = { mode: '', day: '', house: null, a: 0, door: 0, light: 0, shadow: 0
 // the evening a night belongs to (after midnight it is still yesterday's night)
 const bedDay = (d) => { const e = new Date(d); if (e.getHours() < 12) e.setDate(e.getDate() - 1); return e.getFullYear() + '-' + (e.getMonth() + 1) + '-' + e.getDate(); };
 try { const b = JSON.parse(localStorage.getItem('kamiel-bed') || 'null'); if (b && b.mode === 'slaapt' && b.day === bedDay(now()) && isNightTime(now())) Object.assign(BED, { mode: 'slaapt', day: b.day, house: b.house, a: 1, zzz: 1, lantern: b.lantern || 0 }); else if (b) BED.day = b.day; } catch (e) { }
+/* ---------- living paintings (17 dec): on some days Kamiel and co. don't walk, they form a painting on the panorama ----------
+   kerststal: 24/12 in the morning to 25/12 at the night's rest. avondmaal (Leonardo): Easter Sunday. oudjaar: 31/12 in the
+   morning to 1/1 04:00, a party. schreeuw (Munch): every Friday the 13th. adam (Michelangelo): 1 April. The night's rest
+   stays (screen off), but without the bedtime ritual. Studio → Feestdagen: each one on/off. Try: ?schilderij=kerststal */
+const TAB_NL = { kerststal: 'Levende kerststal', avondmaal: 'Het Laatste Avondmaal', oudjaar: 'Oudejaarsfeest', schreeuw: 'De schreeuw', adam: 'De schepping van Adam' };
+function tableauAt(d) {
+  const F = S.feest || {};
+  const fq = params.get('schilderij'); if (fq && TAB_NL[fq]) return { id: fq, name: TAB_NL[fq] };
+  if (F.on === false) return null;
+  const off = F.tableaux_off || [], m = d.getHours() * 60 + d.getMinutes(), x = md(d), y = d.getFullYear(), ns = minutesOf(S.night_start || '22:00');
+  const day = m >= 7 * 60 && m < ns;   // from 7 in the morning to the night's rest
+  let id = null;
+  if ((x === '12-24' && m >= 7 * 60) || (x === '12-25' && m < ns)) id = 'kerststal';
+  else if ((x === '12-31' && m >= 8 * 60) || (x === '01-01' && m < 4 * 60)) id = 'oudjaar';
+  else if (day && dayNo(d) === dayNo(easter(y))) id = 'avondmaal';
+  else if (day && x === '04-01') id = 'adam';
+  else if (day && d.getDate() === 13 && d.getDay() === 5) id = 'schreeuw';
+  return id && !off.includes(id) ? { id, name: TAB_NL[id] } : null;
+}
+let tabCache = { k: '', v: null };
+function tableauNow() { const d = now(), k = Math.floor(d.getTime() / 30000); if (tabCache.k !== k) tabCache = { k, v: tableauAt(d) }; return tabCache.v; }
+setTimeout(() => { try { tableauCheck(); } catch (e) { } }, 2500);   // right after loading, not only at the next schedule()
+function tableauCheck() {   // from schedule(): keep the painting going (after the doorbell, a reload…)
+  const T = tableauNow();
+  if (!T || RCP.on || BELV.on || filmNow() || BED.mode === 'slaapt' || BED.mode === 'wakker' || BED.mode === 'slaapwandel') return;
+  if (EV.current() === 'schilderij') return;
+  if (EV.active) { if (['bedtijd', 'opstaan', 'slaapwandel', 'belkijk'].includes(EV.current())) return; EV.abort([]); }
+  if (BED.mode === 'ritueel') { BED.mode = ''; BED.house = null; BED.save(); }
+  EV.request('schilderij');
+}
 function bedCheck(d) {
   const C = S.cook || {};
+  if (tableauNow() && BED.mode !== 'slaapt' && BED.mode !== 'wakker') return;   // a painting day: the night's rest stays, but without the ritual
   if (BED.mode === 'slaapt' && (!isNightTime(d) || RCP.on)) { BED.mode = 'wakker'; BED.reqT = Date.now(); EV.request('opstaan'); return; }
   if (BED.mode === 'wakker' && !EV.active && !EV.current()) { if (BED.house === null || BED.a <= 0) BED.mode = ''; }
   // the ritual got cut off (or never started): don't stay stuck in it
@@ -3078,7 +3114,7 @@ EV = KamielEvents.create({
   sky: () => lastSun || lastMoon,
   moon: () => lastMoon,
   openTelescope: () => openTelescope(),
-  bed: BED, sleepwalkMin: () => sleepwalkMin, bel: () => belState(),
+  bed: BED, sleepwalkMin: () => sleepwalkMin, bel: () => belState(), tableau: () => tableauNow(), pieceImg,
   // a full-moon night: the moon (nearly) full this evening, so the pets act strange and a nightmare may come
   fullMoon: (d) => { const e = new Date(d); e.setHours(22, 0, 0, 0); const ph = moonPos(e).phase; return Math.abs(ph - .5) < .034 || params.get('volle') === '1'; },
   night: () => isDark(now()),

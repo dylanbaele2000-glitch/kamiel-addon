@@ -81,6 +81,7 @@
     { id: 'telescoop', name: 'Kamiel kijkt door zijn telescoop (tik op de maan)', cat: 'intern' },
     { id: 'bedtijd', name: 'Kamiels slaapritueel (voor de nachtrust)', cat: 'intern' },
     { id: 'opstaan', name: 'Kamiel staat op (na de nachtrust)', cat: 'intern' },
+    { id: 'schilderij', name: 'Een levend schilderij (kerststal, Laatste Avondmaal, oudejaar, De schreeuw, De schepping van Adam)', cat: 'intern' },
     { id: 'belkijk', name: 'Er wordt aangebeld: Kamiel kijkt naar het grote deurbelscherm', cat: 'intern' },
     { id: 'deurblaf', name: 'De voordeur gaat open (niemand thuis): Wifi en Snoet blaffen', cat: 'intern' },
     { id: 'slaapwandel', name: "De voordeur gaat 's nachts open: Kamiel slaapwandelt", cat: 'intern' },
@@ -692,6 +693,339 @@
       kam.outfit = A.outfit().filter(id => !slots.includes((O.find(o => o.id === id) || {}).slot)).concat(add);
     }
     const sideOfRoom = () => kam.x > 0 ? -1 : kam.x < 0 ? 1 : (rnd() < .5 ? -1 : 1);
+
+    /* ---------- living paintings: the five tableaux ---------- */
+    const tabIs = (id) => { const T = A.tableau && A.tableau(); return !!T && T.id === id; };
+    const castOn = () => PETS.filter(p => !(cfg.off || []).includes(p));
+    // a prop: an uploaded element if there is one (fitted into the box, standing on its bottom), otherwise the drawn one
+    function piece(g, id, x, y, w, h, draw) {
+      const im = A.pieceImg && A.pieceImg(id);
+      if (im) { const h2 = Math.min(h * 1.6, w * im.height / im.width); g.drawImage(im, x, y + h - h2, w, h2); return; }
+      draw(g);
+    }
+    const PX = (g) => (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.ceil(w), Math.ceil(h)); };
+    function halo(g, p, r, a) { g.save(); g.globalAlpha = a === undefined ? .9 : a; g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.ellipse(p.x, p.y, r, r * .32, 0, 0, 7); g.stroke();
+      g.globalAlpha *= .3; g.lineWidth = 8; g.stroke(); g.restore(); }
+    // everybody walks in to their place
+    function* tabEnter(list, kamTo) {
+      yield* par(...list.map(([a, x, sp]) => actorTo(a, x, sp || 70)), kamTo === undefined ? wait(0) : walkTo(kamTo, 80));
+    }
+    // a pet-shaped little moment: a hop, a look around, a scratch
+    function* petFidget(a) {
+      const r0 = rnd(), keep = a.lockPose ? a.pose : null;
+      if (r0 < .3) { hold(a, null); yield* petJump(a, 10 + rnd() * 10, .3); if (keep) hold(a, keep); }
+      else if (r0 < .55) { a.face = -a.face; yield* wait(1.2 + rnd()); a.face = -a.face; }
+      else if (r0 < .75) { emote(pick(['heart', 'dots', '?', 'notes']), 1.6, a); yield* wait(1.6); }
+      else { yield* tween(1, p => { a.sx = 1 + Math.sin(p * 20) * .05; }); a.sx = 1; }
+    }
+    // run little moments one after the other until the day of the painting is over
+    function* tabLife(id, moments) {
+      while (tabIs(id)) {
+        yield* wait(2.5 + rnd() * 5);
+        if (!tabIs(id)) break;
+        const m = pick(moments); yield* m();
+      }
+    }
+
+    const TAB = {
+      /* ----- the living nativity scene: Heidi is the baby, Kamiel is Joseph, Snoet is Mary, the others angel, shepherd, ox and donkey ----- */
+      kerststal: function* (id) {
+        const cx = W / 2, pets = castOn(), roles = {};
+        const want = ['snoet', 'dobby', 'wifi', 'pebbels', 'pippa'], left = pets.slice();
+        for (const r of ['maria', 'engel', 'herder', 'os', 'ezel']) { const pref = want[['maria', 'engel', 'herder', 'os', 'ezel'].indexOf(r)];
+          const n = left.includes(pref) ? pref : left[0]; if (n) { roles[r] = n; left.splice(left.indexOf(n), 1); } }
+        const ST = { star: 0 }, MX = cx + 20, MY = FEET + 2;
+        // the stable, behind everyone
+        fx('ground', 0, (g) => piece(g, 'kerst_stal', cx - 320, FEET - 380, 640, 384, (g) => {
+          const R = PX(g), wood = '#6b4423', woodD = '#4e301a', woodL = '#86592f';
+          for (let i = 0; i < 15; i++) R(cx - 290 + i * 39, FEET - 290, 37, 290, i % 2 ? wood : woodL);
+          R(cx - 290, FEET - 290, 580, 6, woodD); R(cx - 290, FEET - 150, 580, 8, woodD);
+          for (const px0 of [-300, -12, 288]) R(cx + px0, FEET - 300, 14, 304, woodD);
+          g.fillStyle = '#c9a44a'; g.beginPath(); g.moveTo(cx - 340, FEET - 286); g.lineTo(cx, FEET - 378); g.lineTo(cx + 340, FEET - 286); g.lineTo(cx + 320, FEET - 270); g.lineTo(cx, FEET - 352); g.lineTo(cx - 320, FEET - 270); g.closePath(); g.fill();
+          g.strokeStyle = 'rgba(120,90,30,.6)'; g.lineWidth = 2; for (let i = 0; i < 26; i++) { const u = i / 25, x = cx - 335 + u * 670, y0 = FEET - 284 - (1 - Math.abs(u - .5) * 2) * 90; g.beginPath(); g.moveTo(x, y0); g.lineTo(x + 6, y0 + 16); g.stroke(); }
+          g.fillStyle = 'rgba(230,200,110,.9)'; g.beginPath(); g.ellipse(cx, FEET + 2, 300, 16, 0, 0, 7); g.fill();
+          g.strokeStyle = 'rgba(180,140,50,.8)'; g.lineWidth = 2; for (let i = 0; i < 40; i++) { const x = cx - 280 + (i * 137 % 560), y = FEET - 6 + (i * 31 % 14); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 10 - (i % 3) * 7, y - 6); g.stroke(); }
+        }));
+        // the star of Bethlehem, in the sky
+        fx('sky', 0, (g) => piece(g, 'kerst_ster', MX - 40, 40, 80, 80, (g) => {
+          const x = MX, y = 80, tw = 1 + Math.sin(cur.t * 2.3) * .12 + ST.star * .5;
+          const gl = g.createRadialGradient(x, y, 2, x, y, 70 * tw); gl.addColorStop(0, 'rgba(255,240,170,.85)'); gl.addColorStop(1, 'rgba(255,240,170,0)'); g.fillStyle = gl; g.beginPath(); g.arc(x, y, 70 * tw, 0, 7); g.fill();
+          g.fillStyle = '#fff6c8'; g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = (k % 2 ? 7 : 20) * tw; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill();
+          g.strokeStyle = 'rgba(255,246,200,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y + 18); g.lineTo(x + 6, y + 120 * tw); g.stroke();
+        }));
+        // in the dark: a warm lantern glow in the stable, so the painting can be seen
+        fx('screen', 0, (g) => { if (!(A.night && A.night())) return; g.save(); g.globalCompositeOperation = 'lighter';
+          const gl = g.createRadialGradient(MX, FEET - 90, 10, MX, FEET - 90, 300); gl.addColorStop(0, 'rgba(255,170,70,.28)'); gl.addColorStop(1, 'rgba(255,170,70,0)'); g.fillStyle = gl; g.fillRect(MX - 320, FEET - 400, 640, 420); g.restore(); });
+        // the baby: Heidi in the manger, with a halo
+        const h = actor({ set: 'heidi', s: .42, cx: MX, feet: MY - 24, face: 1, eyes: 'dicht', outfit: [] });
+        fx('front', 0, (g) => { halo(g, A.llamaPoint(h, 250, -60), 22); });
+        fx('front', 0, (g) => piece(g, 'kerst_kribbe', MX - 70, MY - 66, 140, 68, (g) => {
+          const R = PX(g); R(MX - 66, MY - 44, 132, 30, '#7a4d27'); R(MX - 66, MY - 44, 132, 5, '#9a6a3a');
+          g.fillStyle = '#e8c860'; for (let i = 0; i < 18; i++) { g.save(); g.translate(MX - 60 + i * 7, MY - 46); g.rotate((i % 5 - 2) * .25); g.fillRect(-1, -10, 2, 12); g.restore(); }
+          R(MX - 70, MY - 16, 10, 18, '#5a3418'); R(MX + 60, MY - 16, 10, 18, '#5a3418'); R(MX - 50, MY - 22, 100, 6, '#5a3418');
+        }));
+        // Joseph: Kamiel with a staff
+        withOutfit([]); kam.outfit = [];
+        fx('front', 0, (g) => { const p = kp(60, 560), f = kface(); g.fillStyle = '#5a3418'; g.fillRect(p.x + f * 4 - 2, p.y - 70, 5, FEET - p.y + 70); g.fillRect(p.x + f * 4 - 2, p.y - 72, f * 14, 5); });
+        const A_ = {};
+        const spots = { maria: [MX + 120, -1, 'sit'], engel: [MX - 10, 1, 'stand'], herder: [cx - 250, 1, 'stand'], os: [MX + 210, -1, 'sit'], ezel: [cx - 60, 1, 'sit'] };
+        for (const r in roles) { const a = pet(roles[r], spots[r][0] > cx ? 1 : -1); A_[r] = a; }
+        if (A_.engel) { A_.engel.feet = FEET - 230; A_.engel.layer = 'front'; }
+        // Mary's blue veil, the angel's wings and halo, the shepherd's crook, the ox's horns and the donkey's ears
+        fx('front', 0, (g) => {
+          const M = A_.maria; if (M && M.alpha > 0) { const p = A.petPoint(M, 'head'), f = M.face > 0 ? -1 : 1; g.fillStyle = '#3d6fd6';
+            g.beginPath(); g.ellipse(p.x, p.y - 6, 17, 10, 0, Math.PI, 0); g.lineTo(p.x - f * 20, p.y + 26); g.lineTo(p.x - f * 6, p.y + 22); g.closePath(); g.fill();
+            g.fillStyle = '#6f97ea'; g.fillRect(p.x - 17, p.y - 7, 34, 3); }
+          const E = A_.engel; if (E && E.alpha > 0) { const p = A.petPoint(E, 'head'), bx = E.cx, by = E.feet - (E.lift || 0) - 40, fl = Math.sin(cur.t * 7) * 10;
+            g.fillStyle = 'rgba(255,255,255,.95)'; for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(bx + sd * 40, by - 40 - fl, bx + sd * 58, by - 6 - fl); g.quadraticCurveTo(bx + sd * 30, by + 4, bx, by + 10); g.fill(); }
+            halo(g, { x: p.x, y: p.y - 18 }, 14); }
+          const Hd = A_.herder; if (Hd && Hd.alpha > 0) { const x = Hd.cx + (Hd.face > 0 ? 26 : -26); g.strokeStyle = '#6b4423'; g.lineWidth = 4; g.beginPath(); g.moveTo(x, Hd.feet); g.lineTo(x, Hd.feet - 110); g.arc(x + (Hd.face > 0 ? 10 : -10), Hd.feet - 110, 10, Math.PI, Hd.face > 0 ? 0 : Math.PI * 2, Hd.face < 0); g.stroke(); }
+          const O = A_.os; if (O && O.alpha > 0) { const p = A.petPoint(O, 'head'); g.fillStyle = '#efe6cf'; g.fillRect(p.x - 13, p.y - 16, 4, 10); g.fillRect(p.x + 9, p.y - 16, 4, 10); g.fillRect(p.x - 16, p.y - 18, 6, 4); g.fillRect(p.x + 10, p.y - 18, 6, 4); }
+          const Z = A_.ezel; if (Z && Z.alpha > 0) { const p = A.petPoint(Z, 'head'); g.fillStyle = '#8a8a8a'; g.fillRect(p.x - 9, p.y - 34, 6, 26); g.fillRect(p.x + 3, p.y - 34, 6, 26); g.fillStyle = '#d9b8b8'; g.fillRect(p.x - 7, p.y - 30, 2, 18); g.fillRect(p.x + 5, p.y - 30, 2, 18); }
+        });
+        yield* tabEnter(Object.keys(A_).map(r => [A_[r], spots[r][0], 80]), MX - 140 - W / 2);
+        for (const r in A_) { A_[r].face = spots[r][1]; if (spots[r][2] === 'sit') hold(A_[r], A_[r].pet === 'dobby' ? 'up' : 'sit'); }
+        kam.face = 1; kam.head = .08;
+        const bob = fx('front', 0, () => { if (A_.engel) A_.engel.lift = 8 + Math.sin(cur.t * 1.6) * 8; });
+        yield* tabLife(id, [
+          function* () { h.eyes = ''; yield* tween(2, p => { h.r = Math.sin(p * 16) * .08; }); h.r = 0; emote(pick(['tears', '!', 'heart']), 1.8, h); yield* wait(1.4); h.eyes = 'dicht'; },
+          function* () {   // the baby climbs out; Joseph puts her back
+            h.eyes = 'blij'; yield* tween(1.2, p => { h.feet = MY - 24 - 40 * ez(p); }); emote('!', 1.2); kam.eyes = 'groot';
+            yield* walkTo(MX - 80 - W / 2, 90); kam.head = .15; yield* tween(1, p => { h.feet = MY - 64 + 40 * ez(p); }); h.eyes = 'vies'; emote('dots', 1.5);
+            kam.eyes = ''; kam.head = .08; yield* walkTo(MX - 140 - W / 2, 70); kam.face = 1; h.eyes = 'dicht';
+          },
+          function* () { if (!A_.engel) return; const E = A_.engel; yield* tween(4, p => { E.cx = MX - 10 + Math.sin(p * Math.PI * 2) * 160; E.face = Math.cos(p * Math.PI * 2) > 0 ? 1 : -1; }); E.cx = MX - 10; emote('notes', 2, E); },
+          function* () { const Hd = A_.herder; if (!Hd) return; yield* actorTo(Hd, cx - 330, 40); yield* wait(1.5); emote('?', 1.2, Hd); yield* actorTo(Hd, spots.herder[0], 40); Hd.face = 1; },
+          function* () { ST.star = 1; emote('sparks', 2); for (const r in A_) emote('!', 1.2, A_[r]); yield* wait(2.4); ST.star = 0; },
+          function* () { kam.eyes = 'dicht'; kam.mouth = .7; kam.head = -.1; yield* wait(1.5); kam.mouth = 0; kam.head = .08; kam.eyes = ''; },
+          function* () { const M = A_.maria; if (!M) return; hold(M, null); yield* petJump(M, 14, .3, MX + 70); emote('heart', 2, M); emote('heart', 2, h); yield* wait(2); yield* actorTo(M, spots.maria[0], 50); M.face = -1; hold(M, 'sit'); },
+          function* () { const a = pick(Object.values(A_)); yield* petFidget(a); },
+          function* () { h.eyes = 'dicht'; emote('zzz', 4, h); yield* wait(4); },
+        ]);
+        stop(bob);
+      },
+
+      /* ----- The Last Supper (Leonardo): Heidi in the middle with a halo, everyone behind one long table ----- */
+      avondmaal: function* (id) {
+        const cx = W / 2, top = FEET - 60, pets = castOn();
+        // the room: a back wall with three windows behind Heidi and dark wall hangings, like Leonardo's
+        fx('ground', 0, (g) => piece(g, 'avondmaal_zaal', cx - 380, FEET - 330, 760, 330, (g) => {
+          const R = PX(g); R(cx - 380, FEET - 330, 760, 330, '#c8b48e'); R(cx - 380, FEET - 330, 760, 16, '#8c7650');
+          for (let i = 0; i < 4; i++) { R(cx - 370 + i * 60, FEET - 300 + i * 6, 46, 230 - i * 12, '#3c3428'); R(cx + 324 - i * 60, FEET - 300 + i * 6, 46, 230 - i * 12, '#3c3428'); }
+          for (const [dx, w, hh] of [[-150, 70, 120], [0, 110, 150], [150, 70, 120]]) { R(cx + dx - w / 2 - 6, FEET - 290, w + 12, hh + 12, '#8c7650'); R(cx + dx - w / 2, FEET - 284, w, hh, '#9fc3dc');
+            R(cx + dx - w / 2, FEET - 284 + hh * .62, w, hh * .38, '#7fa37a'); }
+          g.fillStyle = '#8c7650'; g.beginPath(); g.arc(cx, FEET - 292, 62, Math.PI, 0); g.lineTo(cx + 62, FEET - 284); g.lineTo(cx - 62, FEET - 284); g.fill();
+        }));
+        const h = actor({ set: 'heidi', s: .8, cx, feet: FEET - 4, face: -1, eyes: 'dicht', outfit: [] });
+        fx('back', 0, (g) => halo(g, A.llamaPoint(h, 250, -40), 34, .8));
+        const seat = [cx - 330, cx - 260, cx + 150, cx + 220, cx + 290];
+        const gang = pets.map((n, i) => { const a = pet(n, seat[i] < cx ? -1 : 1); a.feet = FEET - 34; return a; });
+        withOutfit([]); kam.outfit = [];
+        // the table, in front of everyone: long white cloth, bread, cups, plates
+        const T = { bread: 6, cup: 0 };
+        fx('front', 0, (g) => piece(g, 'avondmaal_tafel', cx - 360, top - 10, 720, FEET - top + 14, (g) => {
+          const R = PX(g); R(cx - 360, top, 720, FEET - top + 4, '#f1ede2'); R(cx - 360, top, 720, 6, '#ddd6c4');
+          g.strokeStyle = 'rgba(150,140,120,.35)'; g.lineWidth = 1; for (let i = 0; i < 24; i++) { g.beginPath(); g.moveTo(cx - 350 + i * 30, top + 8); g.lineTo(cx - 350 + i * 30 + 4, FEET); g.stroke(); }
+          R(cx - 360, top + 22, 720, 3, '#b9a77e');
+          for (let i = 0; i < 9; i++) { const x = cx - 320 + i * 80; R(x, top - 4, 26, 4, '#d6d0c2'); if (i < T.bread) { g.fillStyle = '#c8924a'; g.beginPath(); g.ellipse(x + 13, top - 7, 9, 5, 0, 0, 7); g.fill(); } }
+          for (let i = 0; i < 6; i++) { const x = cx - 290 + i * 116 + (i === 2 ? 30 : 0); R(x, top - 16, 8, 12, '#b98b3a'); R(x - 2, top - 18, 12, 3, '#d9ad5a'); }
+          if (T.cup) { R(cx - 40, top - 10 - T.cup * 30, 10, 10, '#b98b3a'); }
+        }));
+        yield* tabEnter(gang.map((a, i) => [a, seat[i], 70]), -120);
+        gang.forEach(a => { a.face = a.cx < cx ? 1 : -1; hold(a, a.pet === 'dobby' ? 'up' : 'sit'); });
+        kam.face = 1; kam.s = .85; kam.feet = FEET - 4; h.eyes = '';
+        yield* tabLife(id, [
+          function* () {   // "one of you…": everyone turns to their neighbour, in uproar
+            h.pose = 'tilt'; yield* wait(1); emote('!?', 2, h); gang.forEach(a => { a.face = -a.face; emote(pick(['!?', '!', '?']), 1.8, a); }); emote('!?', 1.8);
+            yield* wait(2.5); gang.forEach(a => { a.face = a.cx < cx ? 1 : -1; }); h.pose = 'stand';
+          },
+          function* () { const w = gang.find(a => a.pet === 'wifi'); if (!w || T.bread <= 0) return; hold(w, null); const x0 = w.cx;
+            yield* petJump(w, 40, .4); T.bread--; emote('heart', 1.4, w); yield* wait(.6); yield* actorTo(w, x0, 60); w.face = w.cx < cx ? 1 : -1; hold(w, 'sit'); },
+          function* () { kam.head = .1; T.cup = 1; yield* wait(1.6); T.cup = 0; kam.head = 0; emote('heart', 1.2); },
+          function* () { const c = gang.find(a => a.pet === 'pippa'); if (!c) return; emote('dots', 1.2, c); yield* wait(1);
+            const cupX = c.cx + (c.face > 0 ? 30 : -30); particles('front', { until: cur.t + .1, emit: (ps) => ps.push(P({ x: cupX, y: top - 14, vx: (c.face > 0 ? 1 : -1) * 60, vy: -80, grav: 700, life: .7 })),
+              draw: (g, p) => { g.fillStyle = '#b98b3a'; g.fillRect(p.x - 4, Math.min(p.y, FEET), 8, 10); } }); yield* wait(.8); emote('!', 1.2); },
+          function* () { if (T.bread <= 0) T.bread = 6; h.head = .15; yield* wait(1); T.bread = Math.max(0, T.bread - 2); h.head = 0; emote('heart', 1.4, h); },
+          function* () { const a = pick(gang); if (!a) return; emote('zzz', 3, a); yield* wait(3); },
+          function* () { const a = pick(gang); if (a) yield* petFidget(a); },
+          function* () { h.eyes = 'dicht'; kam.eyes = 'dicht'; yield* wait(3); h.eyes = ''; kam.eyes = ''; },
+        ]);
+      },
+
+      /* ----- New Year's Eve: a party all day, everyone in their best suit, Heidi drunk from noon, fireworks far too early ----- */
+      oudjaar: function* (id) {
+        const cx = W / 2, pets = castOn(), now0 = () => (A.now ? A.now() : new Date());
+        const drunkNow = () => { const d = now0(), m = d.getHours() * 60 + d.getMinutes() + (d.getDate() === 1 ? 24 * 60 : 0); return clamp((m - 11.5 * 60) / (3.5 * 60), 0, 1); };
+        withOutfit(['hoed', 'strik']);
+        const h = actor({ set: 'heidi', s: .9, cx: W + 140, face: -1, eyes: 'blij', outfit: ['feesthoed', 'strik'] });
+        const gang = pets.map((n, i) => pet(n, i % 2 ? -1 : 1));
+        // the bar: a table with bottles and glasses, and a speaker
+        fx('ground', 0, (g) => piece(g, 'oudjaar_bar', cx + 210, FEET - 140, 190, 142, (g) => {
+          const R = PX(g); R(cx + 220, FEET - 70, 170, 70, '#3a2a4a'); R(cx + 214, FEET - 76, 182, 8, '#d9b15a');
+          for (let i = 0; i < 6; i++) { const x = cx + 230 + i * 26; R(x, FEET - 112 + (i % 2) * 8, 10, 36 - (i % 2) * 8, ['#2f7a3a', '#c8a03a', '#7a1f3a'][i % 3]); R(x + 3, FEET - 120 + (i % 2) * 8, 4, 8, '#222'); }
+          R(cx + 160, FEET - 120, 46, 120, '#1e1e24'); g.fillStyle = '#444'; g.beginPath(); g.arc(cx + 183, FEET - 88, 15 + Math.max(0, Math.sin(cur.t * 12)) * 2, 0, 7); g.fill(); g.beginPath(); g.arc(cx + 183, FEET - 36, 10, 0, 7); g.fill();
+        }));
+        // bow ties for the animals (their best suit)
+        fx('front', 0, (g) => { for (const a of gang) { if (a.alpha <= 0) continue; const p = A.petPoint(a, 'head'), f = a.face > 0 ? -1 : 1, x = p.x - f * 10, y = p.y + 16;
+          g.fillStyle = '#111'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 8, y - 5); g.lineTo(x - 8, y + 5); g.closePath(); g.moveTo(x, y); g.lineTo(x + 8, y - 5); g.lineTo(x + 8, y + 5); g.closePath(); g.fill(); g.fillStyle = '#c0182c'; g.fillRect(x - 2, y - 2, 4, 4); } });
+        // Heidi, more and more drunk: swaying, cheeks red, eyes going round
+        const sway = fx('back', 0, () => { const k = drunkNow(); if (!h.busy) { h.r = Math.sin(cur.t * 1.7) * .09 * k; } h.blush = k > .2; if (!h.busy && k > .7 && h.eyes !== 'dicht') h.eyes = Math.sin(cur.t * .3) > 0 ? 'spiraal' : 'blij'; });
+        const spotsX = [cx - 300, cx - 200, cx - 90, cx + 60, cx + 130];
+        yield* tabEnter([[h, cx + 40, 70]].concat(gang.map((a, i) => [a, spotsX[i], 80])), -170);
+        gang.forEach(a => { a.face = rnd() < .5 ? 1 : -1; });
+        function* rocket() {   // a pet sets off fireworks much too early
+          const a = pick(gang); if (!a) return; const x = clamp(a.cx + (a.face > 0 ? 50 : -50), 60, W - 60);
+          yield* actorTo(a, x - (a.face > 0 ? 30 : -30), 90); emote('sparks', 1, a);
+          const R0 = { y: FEET - 10, on: 1 };
+          fx('front', 2.5, (g) => { if (R0.on) { g.fillStyle = '#c0182c'; g.fillRect(x - 3, R0.y - 22, 6, 22); g.fillStyle = '#ffd23f'; g.fillRect(x - 1, R0.y, 2, 4 + rnd() * 6); } });
+          yield* wait(1.2); a.face = -a.face; yield* actorTo(a, x + (a.face > 0 ? 120 : -120), 160);
+          const vy = 520; let y = FEET - 10;
+          yield* tween(.9, () => { y -= vy * st.dt; R0.y = y; });
+          R0.on = 0; const col = pick(['#ff3d8b', '#3db8ff', '#ffd23f', '#7ee0a0', '#ffffff']);
+          particles('screen', { until: cur.t + .1, emit: (ps) => { for (let k = 0; k < 60; k++) { const an = rnd() * 7, sp = 80 + rnd() * 160; ps.push(P({ x, y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, grav: 60, life: 1.4 + rnd() })); } },
+            draw: (g, p, tt) => { g.globalAlpha = 1 - tt; g.fillStyle = col; g.fillRect(p.x, p.y, 3, 3); g.globalAlpha = 1; } });
+          shout('BOEM!', x, y + 30, .8, col); yield* shiver(.3, 3);
+          gang.forEach(b => { if (DOGS.includes(b.pet)) emote('!', 1.2, b); }); kam.eyes = 'groot'; emote('!?', 1.4); yield* wait(1.4); kam.eyes = '';
+        }
+        const midnight = { done: false };
+        yield* tabLife(id, [
+          function* () { for (let k = 0; k < 6; k++) { yield* par(hop(18, .35), ...gang.map(a => petJump(a, 12, .3)), (function* () { h.busy = 1; yield* tween(.35, p => { h.feet = FEET - Math.sin(p * Math.PI) * 14; }); h.busy = 0; })()); yield* wait(.15); } emote('notes', 2); },
+          function* () { const a = pick(gang); if (!a) return; const x0 = a.cx; yield* actorTo(a, kx() + (a.cx < kx() ? -60 : 60), 80); a.face = a.cx < kx() ? 1 : -1; kam.face = -a.face;
+            emote('sparks', 1.2); emote('heart', 1.4, a); yield* wait(1.6); yield* actorTo(a, x0, 70); },
+          rocket,
+          function* () {   // Heidi: hiccup, stagger, fall over, sing, hug Kamiel
+            const k = drunkNow(); if (k < .15) { emote('notes', 2, h); yield* wait(2); return; }
+            const r0 = rnd();
+            if (r0 < .3) { emote('!', .6, h); h.busy = 1; yield* tween(.25, p => { h.feet = FEET - Math.sin(p * Math.PI) * 18; }); h.busy = 0; yield* wait(.8); emote('!', .6, h); }
+            else if (r0 < .55) { const x0 = h.cx; for (let i = 0; i < 4; i++) yield* actorTo(h, x0 + (i % 2 ? 60 : -50) * k, 50); yield* actorTo(h, x0, 50); }
+            else if (r0 < .72 && k > .5) { h.busy = 1; h.eyes = 'x'; yield* tween(.5, p => { h.r = -1.35 * ez(p); }); yield* wait(4); emote('zzz', 3, h); yield* wait(3); yield* tween(.8, p => { h.r = -1.35 * (1 - ez(p)); }); h.busy = 0; h.eyes = 'blij'; }
+            else if (r0 < .86) { emote('notes', 3, h); h.mouth = .6; yield* wait(3); h.mouth = 0; }
+            else { const x0 = h.cx; yield* actorTo(h, kx() + 70, 60); h.face = -1; emote('heart', 2, h); kam.eyes = 'groot'; emote('sweat', 2); yield* wait(2.2); kam.eyes = ''; yield* actorTo(h, x0, 60); }
+          },
+          rocket,
+          function* () {   // a toast
+            kam.head = .1; emote('sparks', 1.4); for (const a of gang) emote('heart', 1.2, a); yield* wait(1.6); kam.head = 0;
+          },
+          function* () { const a = pick(gang); if (a) yield* petFidget(a); },
+          function* () {   // midnight
+            const d = now0(); if (midnight.done || !(d.getDate() === 1 && d.getHours() === 0 && d.getMinutes() < 10)) return; midnight.done = true;
+            shout('GELUKKIG NIEUWJAAR!', W / 2, 140, 3, '#ffd23f');
+            for (let k = 0; k < 4; k++) yield* par(hop(30, .4), ...gang.map(a => petJump(a, 20, .35)));
+            emote('hearts', 3); gang.forEach(a => emote('hearts', 3, a)); emote('hearts', 3, h);
+          },
+        ]);
+        stop(sway);
+      },
+
+      /* ----- The Scream (Munch), every Friday the 13th: Pippa screams on the bridge, Kamiel and Heidi stroll by, unbothered ----- */
+      schreeuw: function* (id) {
+        const pets = castOn(), cx = W / 2;
+        const deckY = (x) => FEET + 36 - (x / W) * 150;   // the bridge rises from the front left to the back right
+        const scale = (x) => 1.25 - .75 * (x / W);
+        const S0 = { scream: 0 };
+        fx('sky', 0, (g) => piece(g, 'schreeuw_lucht', 0, 0, W, FEET - 120, (g) => {   // the burning sky, in swirls
+          const cols = ['#e2622b', '#f29a3a', '#d8402e', '#f2c24a', '#c9502e'], k = .45 + .25 * S0.scream;
+          for (let i = 0; i < 9; i++) { g.fillStyle = cols[i % cols.length]; g.globalAlpha = k; g.beginPath(); const y0 = 20 + i * 34;
+            g.moveTo(0, y0); for (let x = 0; x <= W + 20; x += 20) g.lineTo(x, y0 + Math.sin(x * .012 + i + cur.t * (.4 + S0.scream)) * (16 + 10 * S0.scream)); g.lineTo(W, y0 + 40); for (let x = W; x >= 0; x -= 20) g.lineTo(x, y0 + 34 + Math.sin(x * .011 + i * 1.7 + cur.t * .5) * 14); g.closePath(); g.fill(); }
+          g.globalAlpha = 1;
+        }));
+        // the bridge: planks in the ground layer, the railing in front
+        fx('ground', 0, (g) => piece(g, 'schreeuw_brug', 0, FEET - 140, W, H - FEET + 140, (g) => {
+          g.fillStyle = '#7a5a3a'; g.beginPath(); g.moveTo(0, deckY(0) - 10); g.lineTo(W, deckY(W) - 8); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
+          g.strokeStyle = 'rgba(40,25,15,.5)'; g.lineWidth = 2; for (let i = 0; i < 14; i++) { const y = deckY(0) + i * 10; g.beginPath(); g.moveTo(0, y); g.lineTo(W, deckY(W) + i * 10 * .4); g.stroke(); }
+        }));
+        fx('front', 0, (g) => {
+          g.strokeStyle = '#4a3020'; g.lineWidth = 7; const rail = (x) => deckY(x) - 95 * scale(x);
+          g.beginPath(); g.moveTo(-10, rail(-10) + 60); for (let x = 0; x <= W; x += 30) g.lineTo(x, rail(x) + 60 - Math.min(60, x * .4)); g.stroke();
+          g.lineWidth = 5; for (let x = 20; x < W; x += 70) { g.beginPath(); g.moveTo(x, deckY(x) + 30); g.lineTo(x, rail(x) + 60 - Math.min(60, x * .4)); g.stroke(); }
+        });
+        // Pippa in front, big; Kamiel and Heidi far back on the bridge
+        const pip = pets.includes('pippa') ? 'pippa' : pets[0];
+        const p = pip ? pet(pip, -1) : null;
+        if (p) { p.s = 1.7; p.layer = 'front'; p.cx = -80; p.feet = deckY(W * .26) + 30; }
+        const h = actor({ set: 'heidi', s: .5, cx: W + 90, face: -1, eyes: '', outfit: [] });
+        const others = pets.filter(n => n !== pip).map(n => pet(n, 1));
+        const glue = fx('back', 0, () => {   // everyone walks on the deck: further back = smaller
+          kam.feet = deckY(kx()); kam.s = scale(kx()) * .62;
+          h.feet = deckY(h.cx); h.s = scale(h.cx) * .55;
+          for (const a of others) { a.feet = deckY(a.cx); a.s = PET[a.pet].s * scale(a.cx) * .9; }
+        });
+        // the scream: sound waves, the sky boils
+        fx('front', 0, (g) => { if (!p || S0.scream <= .02) return; const n = A.petPoint(p, 'nose'); g.strokeStyle = `rgba(30,20,30,${.6 * S0.scream})`; g.lineWidth = 3;
+          for (let k = 0; k < 4; k++) { const r = 20 + ((cur.t * 90 + k * 30) % 120); g.beginPath(); g.arc(n.x, n.y, r, -1, 1); g.stroke(); g.beginPath(); g.arc(n.x, n.y, r, Math.PI - 1, Math.PI + 1); g.stroke(); } });
+        if (p) yield* actorTo(p, W * .26, 80);
+        if (p) { p.face = 1; hold(p, 'sit'); }
+        yield* par(walkTo(W * .32, 60), actorTo(h, W * .78, 50));
+        let walkDir = -1;
+        yield* tabLife(id, [
+          function* () { if (!p) return; hold(p, 'stand'); yield* tween(.4, q => { S0.scream = q; p.sq = 1 + .15 * q; p.sx = 1 - .1 * q; }); emote('!', 1.5, p); yield* wait(2.4);
+            yield* tween(1.2, q => { S0.scream = 1 - q; p.sq = 1.15 - .15 * q; p.sx = .9 + .1 * q; }); hold(p, 'sit'); },
+          function* () {   // the strollers: a little walk along the bridge, side by side, without looking
+            const a = clamp(kam.x + walkDir * (120 + rnd() * 150), -W * .05, W * .45), hx = clamp(h.cx + walkDir * (120 + rnd() * 150), W * .5, W * .97);
+            yield* par(walkTo(a, 30), actorTo(h, hx, 28)); if (rnd() < .5) walkDir = -walkDir; emote('dots', 1.4); emote('dots', 1.4, h);
+          },
+          function* () { if (!others.length) return; const a = pick(others); if (a.alpha <= 0 || a.cx > W) { a.cx = W + 60; a.alpha = 1; }
+            yield* actorTo(a, W * (.45 + rnd() * .5), PET[a.pet].run * .7); yield* wait(1); if (rnd() < .4) yield* actorTo(a, W + 80, PET[a.pet].run); },
+          function* () { if (!p) return; p.face = -p.face; yield* wait(1.5); p.face = 1; emote('sweat', 1.5, p); },
+          function* () { kam.eyes = 'dicht'; h.eyes = 'dicht'; yield* wait(2); kam.eyes = ''; h.eyes = ''; },
+          function* () { if (!p) return; yield* tween(1, q => { S0.scream = .5 * Math.sin(q * Math.PI); }); S0.scream = 0; },
+        ]);
+        stop(glue);
+      },
+
+      /* ----- The Creation of Adam (Michelangelo), 1 April: Kamiel reclines, Heidi floats in her red cloak, their hooves almost touch (never quite) ----- */
+      adam: function* (id) {
+        const pets = castOn(), cx = W / 2, HX = W * .74, HY = FEET - 150;
+        const G = { gap: 46, pull: 0, cloud: 0 };
+        // the green hill for Adam, in front
+        fx('front', 0, (g) => piece(g, 'adam_heuvel', 0, FEET - 110, W * .46, H - FEET + 110, (g) => {
+          g.fillStyle = '#5d7a3a'; g.beginPath(); g.moveTo(0, FEET - 60); g.quadraticCurveTo(W * .2, FEET - 140, W * .44, FEET + 10); g.lineTo(W * .44, H); g.lineTo(0, H); g.closePath(); g.fill();
+          g.fillStyle = 'rgba(40,60,20,.35)'; g.beginPath(); g.moveTo(0, FEET - 30); g.quadraticCurveTo(W * .2, FEET - 100, W * .44, FEET + 30); g.lineTo(0, H); g.closePath(); g.fill();
+        }));
+        // the red cloak (the "brain") with Heidi and the cherubs in it
+        fx('ground', 0, (g) => piece(g, 'adam_mantel', HX - 190, HY - 170, 400, 260, (g) => {
+          const y = HY + Math.sin(cur.t * .7) * 6;
+          g.fillStyle = '#b8473a'; g.beginPath(); g.moveTo(HX - 170, y - 10); g.bezierCurveTo(HX - 160, y - 170, HX + 150, y - 190, HX + 200, y - 40); g.bezierCurveTo(HX + 220, y + 60, HX - 60, y + 90, HX - 170, y - 10); g.fill();
+          g.fillStyle = '#d0685a'; g.beginPath(); g.moveTo(HX - 150, y - 14); g.bezierCurveTo(HX - 130, y - 140, HX + 130, y - 160, HX + 180, y - 40); g.bezierCurveTo(HX + 120, y - 90, HX - 80, y - 100, HX - 150, y - 14); g.fill();
+          g.strokeStyle = '#4f7a4a'; g.lineWidth = 6; g.beginPath(); g.moveTo(HX + 180, y + 10); g.bezierCurveTo(HX + 230, y + 40, HX + 260, y + 10, HX + 300, y + 40); g.stroke();
+        }));
+        withOutfit([]); kam.outfit = [];
+        const h = actor({ set: 'heidi', s: .62, cx: W + 120, feet: FEET, face: -1, eyes: '', outfit: [] });
+        const cher = pets.filter(n => !DOGS.includes(n)).slice(0, 3).map(n => pet(n, 1));
+        const dogs = pets.filter(n => DOGS.includes(n)).map(n => pet(n, -1));
+        // their arms, reaching for each other
+        const arm = (g, from, to, col, hoof) => { g.strokeStyle = col; g.lineCap = 'round'; g.lineWidth = 12; g.beginPath(); g.moveTo(from.x, from.y);
+          g.quadraticCurveTo((from.x + to.x) / 2, Math.min(from.y, to.y) - 16, to.x, to.y); g.stroke(); g.fillStyle = hoof; g.fillRect(to.x - 6, to.y - 6, 12, 12); };
+        let placed = false;
+        fx('front', 0, (g) => { if (!placed) return;
+          const mx = cx + 10, my = FEET - 205, gap = G.gap + G.pull * 90;
+          arm(g, kp(300, 700), { x: mx - gap / 2, y: my }, '#8a5a30', '#3a2414');
+          arm(g, A.llamaPoint(h, 300, 700), { x: mx + gap / 2, y: my - 4 }, '#f1ede4', '#7a7066');
+          if (gap < 22) { g.fillStyle = `rgba(255,250,200,${.6 + .4 * Math.sin(cur.t * 9)})`; g.fillRect(mx - 2, my - 4, 4, 4); }
+        });
+        yield* par(walkTo(-W / 2 + W * .2, 110), actorTo(h, HX, 110), ...cher.map((a, i) => actorTo(a, HX - 60 + i * 70, 130)), ...dogs.map((a, i) => actorTo(a, W * .42 + i * 50, 130)));
+        // into the painting: Kamiel reclines on the hill, Heidi floats leaning towards him, the cherubs around her
+        kam.face = 1; yield* tween(1.5, q => { kam.r = -.42 * ez(q); kam.feet = FEET - 40 * ez(q); });
+        h.face = -1; yield* tween(1.5, q => { h.feet = FEET - (FEET - HY) * ez(q); h.r = -.28 * ez(q); });
+        cher.forEach((a, i) => { a.feet = HY - 40 - (i % 2) * 50; a.face = -1; a.layer = 'back'; hold(a, a.pet === 'dobby' ? 'up' : 'sit'); });
+        dogs.forEach(a => { a.face = 1; hold(a, 'sit'); });
+        placed = true;
+        const breathe = fx('back', 0, () => { h.feet = HY + Math.sin(cur.t * .7) * 6; cher.forEach((a, i) => { a.lift = 4 + Math.sin(cur.t * 2 + i) * 4; }); });
+        yield* tabLife(id, [
+          function* () { yield* tween(5, q => { G.gap = 46 - 34 * Math.sin(q * Math.PI); }); },   // almost…
+          function* () {   // April fool: just before touching, she pulls her hoof back
+            yield* tween(2, q => { G.gap = 46 - 36 * q; }); yield* wait(.4); yield* tween(.25, q => { G.pull = q; }); emote('!?', 1.5); kam.eyes = 'groot';
+            shout('1 APRIL!', HX - 40, HY - 200, 1.6, '#ffd23f'); cher.forEach(a => emote('notes', 1.6, a)); h.eyes = 'blij'; yield* wait(2);
+            yield* tween(1.5, q => { G.pull = 1 - q; G.gap = 10 + 36 * q; }); kam.eyes = ''; h.eyes = '';
+          },
+          function* () { const a = pick(cher); if (!a) return; hold(a, null); yield* petJump(a, 20, .4); hold(a, a.pet === 'dobby' ? 'up' : 'sit'); emote('heart', 1.2, a); },
+          function* () { kam.eyes = 'dicht'; kam.mouth = .6; yield* wait(1.5); kam.mouth = 0; emote('zzz', 3); yield* wait(3); kam.eyes = ''; },
+          function* () { const d = pick(dogs); if (!d) return; hold(d, null); for (let k = 0; k < 3; k++) { yield* petJump(d, 12, .25); emote('burst', .4, d); } hold(d, 'sit'); },
+          function* () { h.eyes = 'vies'; yield* wait(2); h.eyes = ''; },
+        ]);
+        stop(breathe);
+      },
+    };
 
     /* ---------- the housemates ---------- */
     const PET = { wifi: { s: 1, run: 95 }, snoet: { s: .85, run: 150 }, pippa: { s: 1, run: 60 }, pebbels: { s: 1.03, run: 45 }, dobby: { s: .95, run: 60 } };
@@ -2172,6 +2506,16 @@
         kam.eyes = 'blij'; emote(rnd() < .5 ? 'heart' : '!', 1.6); yield* wait(1.8); kam.eyes = '';
         yield* walkTo(0, 70);
       } },
+      /* ---------- living paintings (display.html: tableauAt) ----------
+         The world stays (sky, panorama, horizon); the things on the grass in view step aside; props are drawn here in pixels,
+         or an uploaded element takes their place (Studio: "Deel van een levend schilderij", A.pieceImg(id)). Everyone stays in
+         the painting all day, with little things happening; when the day is over the painting ends. */
+      schilderij: { max: 1e9, run: function* () {
+        const T = A.tableau && A.tableau(); if (!T) return;
+        cur.itemOff = (it, layer, sx, y, w, h) => layer === 2 && sx + w > -40 && sx < W + 40 ? { y: 4000 } : null;   // the grass in view is free for the painting
+        A.log && A.log('event', 'Levend schilderij: ' + T.name + '.');
+        yield* (TAB[T.id] || TAB.kerststal)(T.id);
+      } },
       // someone rings: the doorbell camera stands big on the right (display.html, drawBelScreen); Kamiel goes to the left to watch
       belkijk: { max: 1900, run: function* () {
         const B = A.bel ? A.bel() : { on: false, mid: 200 };
@@ -3521,6 +3865,7 @@
     }
     const SPEED = A.params && +A.params.get('snel') > 0 ? +A.params.get('snel') : 1;   // ?snel=8 plays the events (and films) eight times faster, for testing
     const filming = () => !!(cur && cur.cine);
+    const painting = () => !!(cur && cur.id === 'schilderij');   // a living painting: the housemates are in it, not lying around
     function tick(dt) {
       dt *= SPEED;
       st.dt = dt; clock += dt;
@@ -3547,8 +3892,8 @@
       if (done || cur.t > (DEF[cur.id] && DEF[cur.id].max ? DEF[cur.id].max : DEF[cur.id] && DEF[cur.id].film ? FILM_MAX : DEF[cur.id] && DEF[cur.id].long ? 150 : 66)) finish();
     }
     function draw(layer, g) {
-      if ((layer === 'back' || layer === 'front') && !filming()) for (const a of residents) if (a.alpha > 0 && (a.feet > FEET + 2) === (layer === 'front') && a.cx > -90 && a.cx < W + 90) { A.drawPet(g, a); if (a.ball) drawBall(g, a); }
-      if (layer === 'back' && jarig && jarig.alpha > 0) A.drawPet(g, jarig);
+      if ((layer === 'back' || layer === 'front') && !filming() && !painting()) for (const a of residents) if (a.alpha > 0 && (a.feet > FEET + 2) === (layer === 'front') && a.cx > -90 && a.cx < W + 90) { A.drawPet(g, a); if (a.ball) drawBall(g, a); }
+      if (layer === 'back' && jarig && jarig.alpha > 0 && !painting()) A.drawPet(g, jarig);
       for (const f of rfx.slice()) {
         if (f.layer !== layer) continue;
         const age = clock - f.born;
