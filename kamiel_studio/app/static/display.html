@@ -1649,9 +1649,87 @@ function doAction(a) {
   else if (a.type === 'vertrek') showBoard();
   else if (a.type === 'beweging') sawSomeone(false);
   else if (a.type === 'zaal' && !walking && !EV.active) { const d2 = rnd() < .5 ? -1 : 1; compose(mod(placeIndex() + d2, N), a.id); go(d2); }
-  else if (a.type === 'deur') doorAct(a);
+  else if (a.type === 'deur') { if (a.what === 'bel_weg') belStop(false); else doorAct(a); }
+  else if (a.type === 'bel') belStart(a);
   else if (a.type === 'scherm') { screen(false, 'test vanuit de Studio'); setTimeout(() => { screenWhy = ''; screen(true, 'einde test'); lastMotion = Date.now(); applyScreen(); }, (a.secs || 10) * 1000); }
 }
+/* ---------- the doorbell on a big screen (17 dec) ----------
+   Someone rings: straight away a big old computer monitor stands on the right with the doorbell camera on it (fresh every
+   2.5 s, fetched from the add-on, which only allows that while the bell screen is up), and Kamiel goes to stand on the left
+   to watch. It goes away when the front door opens (door sensor), when you tap it, or after big_min minutes (5). */
+const BELV = { on: false, closing: false, until: 0, a: 0, img: null, n: 0, loadT: 0, pets: false, timer: 0 };
+function belStart(a) {
+  Object.assign(BELV, { on: true, closing: false, until: Date.now() + (a.minutes || 5) * 60000, pets: !!a.pets, img: null });
+  doorPets = !!a.pets; screen(true, 'deurbel'); lastMotion = Date.now();
+  clearTimeout(BELV.timer); belFetch();
+  if (BED.mode !== 'slaapt' && BED.mode !== 'slaapwandel' && !RCP.on) {
+    if (EV.abort) EV.abort(['bedtijd', 'opstaan', 'slaapwandel', 'belkijk']);   // whatever he was doing: the doorbell first
+    if (EV.current() !== 'belkijk') EV.request('belkijk');
+  }
+  tlog('event', 'Er werd aangebeld: de deurbelcamera staat groot op het scherm.');
+}
+function belStop(tell) {
+  if (!BELV.on || BELV.closing) return;
+  BELV.closing = true; clearTimeout(BELV.timer);
+  if (tell) post('api/bel-close');
+}
+function belFetch() {
+  if (!BELV.on || BELV.closing) return;
+  const im = new Image();
+  im.onload = () => { BELV.img = im; BELV.loadT = t; BELV.timer = setTimeout(belFetch, 2500); };
+  im.onerror = () => { BELV.timer = setTimeout(belFetch, 4000); };
+  im.src = 'api/bel-still?n=' + (++BELV.n);
+}
+function belGeom() {
+  const k = Math.min((W * .62) / 540, (H - 16) / 584), mw = 540 * k, mh = 584 * k, x0 = W - mw - Math.max(6, W * .015), y0 = H - mh + 4;
+  return { k, x0, y0, mw, mh, sx: x0 + 70 * k, sy: y0 + 46 * k, sw: 400 * k, sh: 300 * k, mid: x0 / 2 };
+}
+function drawBelScreen() {
+  if (Date.now() > BELV.until) belStop(false);
+  BELV.a += ((BELV.closing ? 0 : 1) - BELV.a) * Math.min(1, (1 / 60) * 6);
+  if (BELV.closing && BELV.a < .02) { BELV.on = false; BELV.img = null; return; }
+  const G = belGeom(), k = G.k, e = BELV.a;
+  ctx.save(); ctx.globalAlpha = Math.min(1, e * 1.3); ctx.translate(G.x0, G.y0 + (1 - e) * 80 * k); ctx.scale(k, k);
+  const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  const body = '#e4dcc8', lite = '#f1ebdb', shade = '#c9bfa6', dark = '#9e957e';
+  // shadow on the ground
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(270, 576, 270, 12, 0, 0, 7); ctx.fill();
+  // keyboard (its back edge) and the computer case
+  R(10, 548, 520, 30, shade); R(10, 548, 520, 6, lite);
+  for (let i = 0; i < 16; i++) R(24 + i * 31, 558, 24, 10, '#d8cfb8');
+  R(30, 436, 480, 108, body); R(30, 436, 480, 8, lite); R(30, 536, 480, 8, shade);
+  R(300, 486, 170, 8, '#3a362e'); R(470, 470, 20, 40, shade);
+  for (let i = 0; i < 6; i++) R(60, 462 + i * 10, 90, 4, shade);
+  // the neck and the CRT head
+  R(200, 404, 140, 32, shade); R(180, 424, 180, 14, body);
+  R(20, 0, 500, 410, body); R(20, 0, 500, 10, lite); R(20, 0, 10, 410, lite); R(510, 0, 10, 410, shade); R(20, 398, 500, 12, shade);
+  R(44, 22, 452, 352, shade); R(52, 30, 436, 336, '#25282c');
+  // speakers, buttons, the little green light
+  for (let i = 0; i < 5; i++) { R(70 + i * 7, 382, 3, 14, dark); R(440 + i * 7, 382, 3, 14, dark); }
+  R(256, 384, 28, 10, dark); R(300, 386, 8, 6, Math.sin(t * 3) > -.6 ? '#4bd66b' : '#2a6b38');
+  ctx.restore();
+  // the picture itself (in screen pixels, so the camera stays sharp)
+  const sx = G.sx, sy = G.sy + (1 - e) * 80 * k, sw = G.sw, sh = G.sh;
+  ctx.save(); ctx.globalAlpha = Math.min(1, e * 1.3);
+  ctx.beginPath(); ctx.rect(sx, sy, sw, sh); ctx.clip();
+  if (BELV.img && BELV.img.naturalWidth) {
+    const im = BELV.img, sc = Math.max(sw / im.naturalWidth, sh / im.naturalHeight), iw = im.naturalWidth * sc, ih = im.naturalHeight * sc;
+    ctx.drawImage(im, sx + (sw - iw) / 2, sy + (sh - ih) / 2, iw, ih);
+    if (t - BELV.loadT < .12) { ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(sx, sy, sw, sh); }
+  } else {   // still connecting: snow
+    for (let i = 0; i < 260; i++) { const v = Math.floor(rnd() * 200); ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(sx + rnd() * sw, sy + rnd() * sh, 3 * k + 1, 2 * k + 1); }
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.16)'; for (let y = sy; y < sy + sh; y += 3) ctx.fillRect(sx, y, sw, 1);   // scan lines
+  const vg = ctx.createRadialGradient(sx + sw / 2, sy + sh / 2, sh * .35, sx + sw / 2, sy + sh / 2, sw * .7); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.45)'); ctx.fillStyle = vg; ctx.fillRect(sx, sy, sw, sh);
+  ctx.font = `bold ${Math.round(17 * k + 4)}px VT323, monospace`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  if (Math.sin(t * 4) > -.3) { ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(sx + 16 * k + 4, sy + 16 * k + 6, 5 * k + 2, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#fff'; ctx.fillText('DEURBEL  LIVE', sx + 28 * k + 8, sy + 9 * k + 4);
+  ctx.restore();
+  // a glass shine and a soft glow of the tube
+  ctx.save(); ctx.globalAlpha = .07 * e; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(sx + sw * .3, sy + sh * .2, sw * .35, sh * .12, -.3, 0, 7); ctx.fill(); ctx.restore();
+}
+const belState = () => ({ on: BELV.on && !BELV.closing, mid: belGeom().mid });
+
 /* ---------- the front door (Studio: Huis → Voordeur; the add-on watches the sensor) ----------
    open: a gust of wind through the world. thuis: the door opened while nobody was home: screen on, Wifi and Snoet bark on
    the left; leeg: nobody's phone came home after all, the screen may go off again. nacht: opened in the night while the
@@ -1724,6 +1802,7 @@ const BOOT_T = Date.now();
 function screenPlan() {
   if (RCP.on) return ['aan', 'recept'];
   if (Date.now() < doorHold) return ['aan', 'voordeur'];
+  if (BELV.on) return ['aan', 'deurbel'];
   if (sleepwalking && (Date.now() < walkHold || EV.current() === 'slaapwandel')) return ['aan', 'Kamiel slaapwandelt'];
   if (Date.now() - BOOT_T < 180000) return ['aan', 'net gestart'];   // just (re)loaded: never straight off again (the page doesn't remember the last movement)
   const idle = (Date.now() - lastMotion) / 60000, recent = Date.now() - seenMotion < 120000;
@@ -2945,6 +3024,7 @@ function frame() {
   if (!hide && litWins.length) drawLitWindows(sun);
   if (!hide) { drawWeather(sun); if (GROUND) skySafe('vuurvliegjes', () => GROUND.drawFireflies(ctx, t)); drawFestScreen(); if (heidiDayNow()) skySafe('heididag2', () => drawHeidiScreen()); drawEggPops(); drawAirHaze(); if (gustLeaves.length || gustK()) drawGust(); skySafe('screen', () => SKY.screen(ctx, sun, cv)); if (PYRO && !(EV.filming && EV.filming())) skySafe('pyro', () => PYRO.draw(ctx)); drawBattBubble(); }
   EV.draw('screen', ctx);
+  if (BELV.on) skySafe('deurbel', () => drawBelScreen());
   drawHallZoom();
   if (remCanvas && remAlpha > 0) { ctx.globalAlpha = remAlpha; ctx.drawImage(remCanvas, 0, 0); ctx.globalAlpha = 1; }
   if (msgCanvas && msgAlpha > 0) { ctx.globalAlpha = msgAlpha; ctx.drawImage(msgCanvas, 0, 0); ctx.globalAlpha = 1; }
@@ -2998,7 +3078,7 @@ EV = KamielEvents.create({
   sky: () => lastSun || lastMoon,
   moon: () => lastMoon,
   openTelescope: () => openTelescope(),
-  bed: BED, sleepwalkMin: () => sleepwalkMin,
+  bed: BED, sleepwalkMin: () => sleepwalkMin, bel: () => belState(),
   // a full-moon night: the moon (nearly) full this evening, so the pets act strange and a nightmare may come
   fullMoon: (d) => { const e = new Date(d); e.setHours(22, 0, 0, 0); const ph = moonPos(e).phase; return Math.abs(ph - .5) < .034 || params.get('volle') === '1'; },
   night: () => isDark(now()),
@@ -3439,6 +3519,7 @@ document.addEventListener('pointerup', (e) => {
     const rr = sp.getBoundingClientRect();
     if (e.clientX >= rr.left - 12 && e.clientX <= rr.right + 12 && e.clientY >= rr.top - 8 && e.clientY <= rr.bottom + 8) { openMeter(sp.dataset.e); return; }
   }
+  { const c0 = canvasXY(e), g = belGeom(); if (BELV.on && !BELV.closing && c0.x >= g.x0 && c0.y >= g.y0) { belStop(true); return; } }   // the doorbell screen: tap = away
   if (deskOpen) { closeDesk(); return; }                                // tapping the scene closes them
   const { x, y } = canvasXY(e);
   // a swipe that starts on Wifi's ball throws it

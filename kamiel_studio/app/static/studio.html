@@ -223,6 +223,11 @@ details.fold>summary small{font:400 13px var(--f-ui);color:var(--muted)}
 details.fold>.inner{display:flex;flex-direction:column;gap:12px;padding:6px 0 4px}
 details.fold.sub{margin-top:6px;border-top:1px dashed var(--line)}
 .card h3.sub{font-size:15px;margin:20px 0 6px;padding-top:12px;border-top:1px dashed var(--line)}
+.spotwrap{position:relative;max-width:640px;margin-top:8px;touch-action:none}.spotwrap img{width:100%;display:block;border-radius:8px}
+.spotwrap svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.spotwrap g.spot rect{fill:rgba(255,210,63,.25);stroke:#ffd23f;stroke-width:3}.spotwrap g.spot ellipse{fill:rgba(0,0,0,.35)}
+.spotwrap g.spot text{font-size:26px;text-anchor:middle}.spotwrap g.spot{cursor:pointer}
+.bombimg{width:100%;max-width:640px;border-radius:8px;margin-top:8px;display:block}.spotbox{margin:6px 0 12px}
 #cardDoor textarea{min-height:80px;resize:vertical;font:14px var(--f-ui);text-transform:none}
 details.fold.sub>summary{font-size:15px}
 .tstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
@@ -433,7 +438,7 @@ details.fold.sub>summary{font-size:15px}
 
     <div class="card" id="cardBel">
       <h2>🔔 Deurbel</h2>
-      <p class="hint">Belt er iemand aan, dan hangt er meteen een foto van de deurcamera in een kader naast Kamiel. Kamiel schrikt, gaat kijken, en Wifi en Snoet komen blaffen. Tik op het kader om het weg te doen; anders verdwijnt het vanzelf. Zonder camera gaat Kamiel gewoon nieuwsgierig kijken.</p>
+      <p class="hint">Belt er iemand aan, dan staat de deurbelcamera meteen groot op een oude computermonitor op de tablet (live, elke paar seconden een nieuw beeld). Kamiel gaat links staan kijken en Wifi en Snoet komen blaffen. Gaat de voordeur open, tik je op de monitor of wordt er na een paar minuten niet opengedaan, dan verdwijnt hij en gaat Kamiel terug naar zijn plek. Zonder camera gaat Kamiel gewoon nieuwsgierig kijken.</p>
       <details class="guide">
         <summary>Hoe stel ik dit in? (stap voor stap)</summary>
         <ol class="steps">
@@ -466,6 +471,15 @@ details.fold.sub>summary{font-size:15px}
       </div>
       <label class="sw"><input type="checkbox" id="dbPets"><span><b>Wifi en Snoet komen blaffen</b><span>Zoals echte honden als de bel gaat.</span></span></label>
       <label class="sw"><input type="checkbox" id="dbTg"><span><b>Ook een berichtje via Telegram</b><span>"🔔 Er werd aangebeld", met de foto erbij (als er een camera is).</span></span></label>
+      <label class="sw"><input type="checkbox" id="dbBig"><span><b>Groot deurbelscherm op de tablet</b><span>Meteen als er gebeld wordt staat de deurbelcamera groot op een oude computermonitor rechts, en gaat Kamiel links staan kijken. Het verdwijnt als de voordeur opengaat (de deursensor bij Voordeur), als je erop tikt, of na een paar minuten. Uit = de oude manier: een foto in een kader naast Kamiel.</span></span></label>
+      <div class="settings"><label class="field" for="dbBigMin">Hoe lang hoogstens (minuten)<input type="number" id="dbBigMin" min="1" max="30"></label></div>
+      <label class="sw"><input type="checkbox" id="dbBomb"><span><b>Kamiel duikt op in de deurbelfoto</b><span>In de foto op Telegram staat dan ook altijd Kamiel, Heidi of een van de huisdieren, ergens in de straat. Duid hieronder aan waar ze kunnen staan; zonder plekken piept er iemand van onderen het beeld in.</span></span></label>
+      <div id="dbSpotsBox" class="spotbox">
+        <p class="hint" style="margin:0 0 6px"><b>Plekken in het beeld.</b> Klik op <b>Camerabeeld laden</b>. Zet je vinger of muis waar de voeten moeten komen en sleep omhoog tot waar Kamiels hoofd zou komen (verder weg = kleiner). Tik op een plek om ze weg te halen.</p>
+        <div class="row"><button type="button" id="dbSpotLoad">Camerabeeld laden</button><button type="button" id="dbBombTry">Voorbeeld met Kamiel</button><span class="status" id="dbSpotStatus" role="status"></span></div>
+        <div class="spotwrap" id="dbSpotWrap" hidden><img id="dbSpotImg" alt="Het beeld van de deurbelcamera"><svg id="dbSpotSvg" aria-hidden="true"></svg></div>
+        <img id="dbBombImg" class="bombimg" alt="Voorbeeld: de deurbelfoto met Kamiel erin" hidden>
+      </div>
       <label class="sw"><input type="checkbox" id="dbKeep"><span><b>De foto's bewaren in het album</b><span>Dan komen ze later ook in de gewone fotokaders. Anders blijven alleen de laatste tien en verdwijnen ze uit het album.</span></span></label>
       <div class="row"><button type="button" class="primary" id="dbSave">Opslaan</button><button type="button" id="dbTest">Test: doe alsof er gebeld wordt</button><span class="status" id="dbStatus" role="status"></span></div>
     </div>
@@ -1857,7 +1871,48 @@ $('btnSave').addEventListener('click', async () => {
 });
 
 const dbBody = () => ({ doorbell: { on: $('dbOn').checked, trigger: $('dbTrigger').value.trim(), mode: $('dbMode').value, camera: $('dbCam').value,
-  minutes: +$('dbMin').value || 10, pets: $('dbPets').checked, telegram: $('dbTg').checked, keep: $('dbKeep').checked } });
+  minutes: +$('dbMin').value || 10, pets: $('dbPets').checked, telegram: $('dbTg').checked, keep: $('dbKeep').checked,
+  big: $('dbBig').checked, big_min: +$('dbBigMin').value || 5, bomb: $('dbBomb').checked, spots: dbSpots } });
+/* doorbell spots: where Kamiel & co. may stand in the camera picture. Drag from the feet up to the head. */
+let dbSpots = [];
+function dbDrawSpots() {
+  const svg = $('dbSpotSvg'), im = $('dbSpotImg'); if (!im.naturalWidth) return;
+  svg.setAttribute('viewBox', '0 0 1000 ' + Math.round(1000 * im.naturalHeight / im.naturalWidth));
+  const H = 1000 * im.naturalHeight / im.naturalWidth;
+  svg.innerHTML = dbSpots.map((q, i) => { const x = q.x * 1000, y = q.y * H, h = q.h * H, w = h * .55;
+    return `<g data-i="${i}" class="spot"><rect x="${x - w / 2}" y="${y - h}" width="${w}" height="${h}" rx="6"/><ellipse cx="${x}" cy="${y}" rx="${w * .45}" ry="${Math.max(3, h * .04)}"/><text x="${x}" y="${y - h - 6}">🦙</text></g>`; }).join('');
+}
+async function dbSaveSpots(msg) {
+  const r = await fetch('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doorbell: { spots: dbSpots } }) });
+  status($('dbSpotStatus'), r.ok ? msg : 'Bewaren mislukt.', r.ok ? 'ok' : 'err');
+}
+$('dbSpotLoad').addEventListener('click', () => {
+  const cam = $('dbCam').value; if (!cam) { status($('dbSpotStatus'), 'Kies eerst de camera hierboven.', 'err'); return; }
+  status($('dbSpotStatus'), 'Beeld ophalen…', 'ok');
+  const im = $('dbSpotImg'); im.onload = () => { $('dbSpotWrap').hidden = false; dbDrawSpots(); status($('dbSpotStatus'), dbSpots.length ? `${dbSpots.length} plek(ken).` : 'Sleep van de voeten naar het hoofd om een plek te maken.', 'ok'); };
+  im.onerror = () => status($('dbSpotStatus'), 'Geen beeld van die camera gekregen.', 'err');
+  im.src = 'api/bel-preview?camera=' + encodeURIComponent(cam) + '&n=' + Date.now();
+});
+$('dbBombTry').addEventListener('click', () => {
+  const im = $('dbBombImg'); status($('dbSpotStatus'), 'Kamiel zoekt een plekje…', 'ok');
+  im.onload = () => { im.hidden = false; status($('dbSpotStatus'), 'Zo ziet het eruit op Telegram (elke keer anders).', 'ok'); };
+  im.onerror = () => status($('dbSpotStatus'), 'Geen beeld van de camera (kies en bewaar eerst de camera).', 'err');
+  im.src = 'api/bel-preview?bomb=1&n=' + Date.now();
+});
+{
+  const svg = $('dbSpotSvg'); let drag = null;
+  const pt = (e) => { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+  svg.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest && e.target.closest('g.spot');
+    if (g) { dbSpots.splice(+g.dataset.i, 1); dbDrawSpots(); dbSaveSpots('Plek weggehaald.'); return; }
+    if (dbSpots.length >= 12) { status($('dbSpotStatus'), 'Hoogstens 12 plekken.', 'err'); return; }
+    const p = pt(e); drag = { x: p.x, y: p.y }; dbSpots.push({ x: p.x, y: p.y, h: .04 }); svg.setPointerCapture(e.pointerId); dbDrawSpots();
+  });
+  svg.addEventListener('pointermove', (e) => { if (!drag) return; const p = pt(e); dbSpots[dbSpots.length - 1].h = Math.max(.04, drag.y - p.y); dbDrawSpots(); });
+  svg.addEventListener('pointerup', () => { if (!drag) return; drag = null; const q = dbSpots[dbSpots.length - 1];
+    if (q.h < .05) { dbSpots.pop(); dbDrawSpots(); status($('dbSpotStatus'), 'Sleep omhoog: van de voeten tot het hoofd.', 'err'); return; }
+    q.x = +q.x.toFixed(4); q.y = +q.y.toFixed(4); q.h = +q.h.toFixed(4); dbSaveSpots(`Bewaard: ${dbSpots.length} plek(ken).`); });
+}
 $('dbSave').addEventListener('click', async () => {
   const b = dbBody();
   if (b.doorbell.on && !b.doorbell.trigger) { status($('dbStatus'), 'Kies eerst de bel (de entiteit die verandert als er gebeld wordt).', 'err'); return; }
@@ -2017,6 +2072,7 @@ async function renderHuis() {
   $('dbOn').checked = !!D.on; $('dbTrigger').value = D.trigger || ''; $('dbMode').value = D.mode || 'auto';
   $('dbCam').innerHTML = entOpts(['camera'], D.camera || '', 'Geen camera'); $('dbMin').value = D.minutes || 10;
   $('dbPets').checked = D.pets !== false; $('dbTg').checked = D.telegram !== false; $('dbKeep').checked = !!D.keep;
+  $('dbBig').checked = D.big !== false; $('dbBigMin').value = D.big_min || 5; $('dbBomb').checked = D.bomb !== false; dbSpots = (D.spots || []).slice(); dbDrawSpots();
   { const R = s.door || {}; $('drOn').checked = !!R.on; $('drEnt').value = R.entity || ''; $('drTg').checked = R.telegram !== false; $('drOpen').value = R.open_min || 3;
     $('drRep').value = R.repeat_min === undefined ? 10 : R.repeat_min; $('drCold').value = R.cold === undefined ? 12 : R.cold; $('drTexts').value = (R.texts || []).join('\n'); $('drTextsCold').value = (R.texts_cold || []).join('\n');
     $('drArrive').checked = R.arrive !== false; $('drArriveMin').value = R.arrive_min || 2; $('drPhotoBell').checked = R.photo_bell !== false; $('drPhotoTab').checked = R.photo_tablet !== false;

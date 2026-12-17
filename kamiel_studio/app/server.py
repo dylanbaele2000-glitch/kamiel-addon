@@ -17,6 +17,7 @@ from functools import partial
 from aiohttp import ClientSession, ClientTimeout, web
 
 import house
+import photobomb
 import process
 import recipes
 
@@ -110,7 +111,8 @@ DEFAULT_SETTINGS = {
     "compose": {"styles": {"vrij": True, "held": True, "diepte": True, "leegte": True, "groepje": True, "ritme": True,
                            "verhouding": True, "lijn": True}, "color": True, "busy": 2},
     # a doorbell with a camera: when it rings, a still from the camera hangs in a frame next to Kamiel
-    "doorbell": {"on": False, "trigger": "", "mode": "auto", "camera": "", "minutes": 10, "keep": False, "telegram": True, "pets": True},
+    "doorbell": {"on": False, "trigger": "", "mode": "auto", "camera": "", "minutes": 10, "keep": False, "telegram": True, "pets": True,
+                 "big": True, "big_min": 5, "bomb": True, "spots": []},   # big: the camera on a big screen; bomb: Kamiel & co. in the Telegram photo
     # the front door (a door sensor): a message when it stays open, coming home, sleepwalking at night, a gust of wind
     "door": {"on": False, "entity": "", "open_min": 3, "repeat_min": 10, "telegram": True, "cold": 12, "texts": [], "texts_cold": [],
              "arrive": True, "arrive_min": 2, "photo_bell": True, "photo_tablet": True,
@@ -1660,6 +1662,21 @@ async def api_settings(request):
                 d["mode"] = b["mode"]
             if "minutes" in b:
                 d["minutes"] = max(1, min(240, int(b["minutes"])))
+            for k in ("big", "bomb"):
+                if k in b:
+                    d[k] = bool(b[k])
+            if "big_min" in b:
+                d["big_min"] = max(1, min(30, int(b["big_min"])))
+            if isinstance(b.get("spots"), list):
+                sp = []
+                for q in b["spots"][:12]:
+                    try:
+                        x, y, h = float(q["x"]), float(q["y"]), float(q["h"])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if 0 <= x <= 1 and 0 <= y <= 1.2 and .02 <= h <= 1.5:
+                        sp.append({"x": round(x, 4), "y": round(y, 4), "h": round(h, 4)})
+                d["spots"] = sp
         if isinstance(body.get("door"), dict):
             d, b = s["door"], body["door"]
             for k in ("on", "telegram", "arrive", "photo_bell", "photo_tablet", "night", "draft"):
@@ -3862,6 +3879,53 @@ def push_action(db, act):
     db["actions"] = acts[-20:]
 
 
+# the doorbell on the big screen: while it's up, the tablet may fetch the doorbell camera (and only then)
+BEL = {"until": 0.0, "entity": "", "t": 0.0, "data": None}
+
+
+async def api_bel_still(request):
+    if time.time() > BEL["until"] or not BEL["entity"]:
+        return web.Response(status=404)
+    if not BEL["data"] or time.time() - BEL["t"] > 2.5:
+        data = await camera_still(BEL["entity"])
+        if data:
+            BEL.update(data=data, t=time.time())
+    if not BEL["data"]:
+        return web.Response(status=503)
+    return web.Response(body=BEL["data"], content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+def bell_closed(why):
+    """The front door opened (or the Studio): the big doorbell screen goes away."""
+    if time.time() < BEL["until"]:
+        BEL["until"] = 0
+        door_push("bel_weg")
+        log("huis", why)
+
+
+async def bell_bomb(jpeg):
+    """Kamiel, Heidi or a pet in the doorbell photo (Studio → Deurbel)."""
+    s = load_db()["settings"]
+    d = s.get("doorbell") or {}
+    if not d.get("bomb", True):
+        return jpeg
+    off = set((s.get("events") or {}).get("off") or [])
+    pets = [p for p in ("wifi", "snoet", "pippa", "pebbels", "dobby") if p not in off]
+    return await run_blocking(photobomb.photobomb, jpeg, d.get("spots") or [], pets, None)
+
+
+async def api_bel_preview(request):
+    """Studio: the doorbell camera now (for marking the spots), or with ?bomb=1 a photobomb try-out."""
+    d = load_db()["settings"].get("doorbell") or {}
+    cam = request.query.get("camera") or d.get("camera")
+    data = await camera_still(cam) if cam else None
+    if not data:
+        return web.Response(status=404, text="Geen beeld van de camera.")
+    if request.query.get("bomb"):
+        data = await run_blocking(photobomb.photobomb, data, d.get("spots") or [], None, None)
+    return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 async def camera_still(entity):
     """A still from a camera in Home Assistant (as JPEG bytes), or None."""
     if not TOKEN or not entity:
@@ -3899,6 +3963,11 @@ async def run_actions(rule_name, actions):
                     db["message"] = {"id": uuid.uuid4().hex[:8], "text": a["text"][:200], "since": now, "until": now + 60 * a["minutes"], "sign": ""}
                     save_db(db, bump=False)
             elif t == "camera":
+                if a.get("big"):   # the doorbell: straight away on a big screen on the tablet (it fetches the camera itself)
+                    BEL.update(until=time.time() + 60 * a.get("big_min", 5), entity=a.get("entity"), t=0, data=None)
+                    async with lock:
+                        db = load_db(); push_action(db, {"type": "bel", "minutes": a.get("big_min", 5), "pets": a.get("id") == "pets"}); save_db(db, bump=False)
+                    asyncio.ensure_future(fully_screen_on("deurbel"))
                 data = await camera_still(a.get("entity"))
                 if not data:
                     log("fout", f"Regel '{rule_name}': geen camerabeeld van {a.get('entity')}"); continue
@@ -3913,12 +3982,15 @@ async def run_actions(rule_name, actions):
                         old = db["camera_stills"][:-10]   # only the last ten stay
                         db["camera_stills"] = db["camera_stills"][-10:]
                         remove_files([o["file"] for o in old] + [o.get("original") for o in old if o.get("original")])
-                    push_action(db, {"type": "frame", "file": p["file"], "minutes": a["minutes"], "door": bool(a.get("on", True)), "pets": a.get("id") == "pets"})
+                    if not a.get("big"):
+                        push_action(db, {"type": "frame", "file": p["file"], "minutes": a["minutes"], "door": bool(a.get("on", True)), "pets": a.get("id") == "pets"})
                     save_db(db, bump=False)
             elif t == "ha" and (a.get("entity") or a.get("service")):
                 await do_call(a.get("entity", ""), a.get("service", ""), a.get("data"))
             elif t == "telegram":
                 photo = await camera_still(a.get("entity")) if a.get("photo") and a.get("entity") else None
+                if photo and a.get("bomb"):
+                    photo = await bell_bomb(photo)
                 await tg_broadcast(a.get("text") or rule_name or "Kamiel", photo)
         except Exception as e:
             log("fout", f"Regel '{rule_name}': {e}")
@@ -3934,11 +4006,11 @@ def doorbell_rule(s):
     acts = []
     if d.get("camera"):
         acts.append({"type": "camera", "entity": d["camera"], "minutes": d.get("minutes", 10), "keep": d.get("keep", False), "on": True,
-                     "id": "pets" if d.get("pets") else ""})
+                     "id": "pets" if d.get("pets") else "", "big": d.get("big", True), "big_min": d.get("big_min", 5)})
     else:   # no camera: Kamiel (and maybe the dogs) still go and look
         acts.append({"type": "event", "id": "deurbel", "minutes": 1, "ids": [], "on": bool(d.get("pets"))})
     if d.get("telegram"):
-        acts.append({"type": "telegram", "text": "🔔 Er werd aangebeld", "entity": d.get("camera", ""), "photo": bool(d.get("camera"))})
+        acts.append({"type": "telegram", "text": "🔔 Er werd aangebeld", "entity": d.get("camera", ""), "photo": bool(d.get("camera")), "bomb": d.get("bomb", True)})
     return {"id": "deurbel", "name": "Deurbel", "on": True, "entity": d["trigger"], "cond": mode, "value": "", "from": "", "to": "",
             "when": "altijd", "cooldown": 0.5, "actions": acts}
 
@@ -4478,6 +4550,8 @@ async def door_arrive(d, s):
         if not d.get("telegram", True):
             return
         bell = await camera_still((s.get("doorbell") or {}).get("camera")) if d.get("photo_bell", True) else None
+        if bell:
+            bell = await bell_bomb(bell)
         tab = await fully_camshot() if d.get("photo_tablet", True) else None
         text = f"🚪 De voordeur ging om {_hm(DOOR['since'] or time.time())} open, maar er kwam geen gsm thuis. Alles oké?"
         if bell:
@@ -4536,7 +4610,7 @@ async def door_loop():
         await asyncio.sleep(2)
         try:
             s = load_db()["settings"]; d = s.get("door") or {}
-            if not d.get("on") or not d.get("entity"):
+            if not d.get("entity") or not (d.get("on") or time.time() < BEL["until"]):
                 DOOR["open"] = None
                 continue
             st = await ha_get("/states/" + d["entity"])
@@ -4549,14 +4623,16 @@ async def door_loop():
                 continue
             if is_open and not DOOR["open"]:
                 DOOR.update(open=True, since=now, warned=0, warn_t=0)
-                await door_opened(d, s)
+                bell_closed("De voordeur ging open: het grote deurbelscherm gaat weg.")
+                if d.get("on"):
+                    await door_opened(d, s)
             elif not is_open and DOOR["open"]:
                 mins = round((now - DOOR["since"]) / 60)
                 if DOOR["warned"] and d.get("telegram", True):
                     await tg_broadcast(f"✅ De voordeur is weer dicht (stond {mins} min open).")
                     log("huis", f"De voordeur is weer dicht (stond {mins} min open).")
                 DOOR.update(open=False, warned=0)
-            elif is_open:
+            elif is_open and d.get("on"):
                 mins = (now - DOOR["since"]) / 60
                 first, rep = d.get("open_min", 3), d.get("repeat_min", 10)
                 if (DOOR["warned"] == 0 and mins >= first) or (DOOR["warned"] > 0 and rep and now - DOOR["warn_t"] >= rep * 60):
@@ -4581,7 +4657,7 @@ async def api_door_test(request):
         bell = await camera_still((s.get("doorbell") or {}).get("camera")) if d.get("photo_bell", True) else None
         tab = await fully_camshot() if d.get("photo_tablet", True) else None
         if bell:
-            await tg_broadcast("🧪 Test: zo ziet de deurbel de voordeur.", bell)
+            await tg_broadcast("🧪 Test: zo ziet de deurbel de voordeur.", await bell_bomb(bell))
         if tab:
             await tg_broadcast("🧪 Test: zo ziet de camera van de tablet het.", tab)
         return web.json_response({"ok": True, "bell": bool(bell), "tablet": bool(tab)})
@@ -4712,8 +4788,16 @@ async def api_rule_test(request):
 
 
 # ----------------------------------------------------------------- apps
+async def api_bel_close(request):
+    """Tapped away on the tablet: the big doorbell screen is gone."""
+    BEL["until"] = 0
+    return web.json_response({"ok": True})
+
+
 def common_routes(app):
     app.router.add_get("/display", page("display.html"))
+    app.router.add_get("/api/bel-still", api_bel_still)
+    app.router.add_post("/api/bel-close", api_bel_close)
     app.router.add_get("/api/world", api_world)
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/meter", api_meter)
@@ -4769,6 +4853,7 @@ def make_studio():
     app.router.add_post("/api/event", api_event)
     app.router.add_post("/api/rule-test", api_rule_test)
     app.router.add_post("/api/door-test", api_door_test)
+    app.router.add_get("/api/bel-preview", api_bel_preview)
     app.router.add_get("/api/services", api_services)
     app.router.add_get("/api/logboek", api_log_get)
     app.router.add_get("/api/tablet-status", api_tablet_status_get)

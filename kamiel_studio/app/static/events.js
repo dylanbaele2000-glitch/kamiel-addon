@@ -81,6 +81,7 @@
     { id: 'telescoop', name: 'Kamiel kijkt door zijn telescoop (tik op de maan)', cat: 'intern' },
     { id: 'bedtijd', name: 'Kamiels slaapritueel (voor de nachtrust)', cat: 'intern' },
     { id: 'opstaan', name: 'Kamiel staat op (na de nachtrust)', cat: 'intern' },
+    { id: 'belkijk', name: 'Er wordt aangebeld: Kamiel kijkt naar het grote deurbelscherm', cat: 'intern' },
     { id: 'deurblaf', name: 'De voordeur gaat open (niemand thuis): Wifi en Snoet blaffen', cat: 'intern' },
     { id: 'slaapwandel', name: "De voordeur gaat 's nachts open: Kamiel slaapwandelt", cat: 'intern' },
     { id: 'dansfeest', name: 'Dansfeest: iedereen danst op het nummer', cat: 'muziek' },
@@ -1098,8 +1099,12 @@
     function* pebbelsHunt(a) {   // a butterfly. He will get it. (He won't.)
       if (!onScreen(a)) return yield* rest(a);
       yield* getUp(a);
-      const bf = { x: a.cx + (a.face > 0 ? 1 : -1) * 120, y: a.feet - 60, t: 0, gone: false };
-      const f = fx('front', 0, (g) => { bf.t += st.dt; const x = bf.x + Math.sin(bf.t * 2.1) * 30, y = bf.y + Math.sin(bf.t * 3.3) * 14, w = Math.abs(Math.sin(bf.t * 18)) * 6 + 1;
+      // the butterfly lives in the world (not on the screen) and never longer than 15 s: if his hunt gets cut off
+      // (an event, he goes home, the place gets rebuilt) it flies off on its own instead of fluttering on forever
+      const bf = { wx: a.wx + (a.face > 0 ? 1 : -1) * 120, y: a.feet - 60, t: 0 };
+      Object.defineProperty(bf, 'x', { get: () => scrX(bf.wx), set: (v) => { bf.wx += v - scrX(bf.wx); } });
+      const f = fx('front', 15, (g, age) => { bf.t += st.dt; if (age > 9 || a.gone || a.alpha <= 0) { bf.y -= 90 * st.dt; bf.wx += 40 * st.dt; } if (bf.y < -20) return;
+        const x = bf.x + Math.sin(bf.t * 2.1) * 30, y = bf.y + Math.sin(bf.t * 3.3) * 14, w = Math.abs(Math.sin(bf.t * 18)) * 6 + 1;
         g.fillStyle = '#ffd23f'; g.fillRect(x - w, y - 4, w, 6); g.fillRect(x + 1, y - 4, w, 6); g.fillStyle = '#2a1408'; g.fillRect(x, y - 4, 1, 7); });
       toward(a, bf.x); hold(a, 'down');
       yield* tween(2.4, p => { a.sx = 1 + Math.sin(p * 30) * .03; });   // the wiggle
@@ -1249,7 +1254,7 @@
     // particles that belong to a resident (not to an event)
     function rParts(emit, drawP) {
       const ps = [];
-      return fx('front', 0, (g) => {
+      return fx('front', 40, (g) => {   // never forever: if the resident's moment gets cut off, its particles still stop
         const dt = st.dt; emit(ps, dt);
         for (let i = ps.length - 1; i >= 0; i--) { const p = ps[i]; p.age += dt; if (p.age > p.life) { ps.splice(i, 1); continue; } p.vy += (p.grav || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; drawP(g, p, p.age / p.life); }
       });
@@ -2166,6 +2171,38 @@
         } else { emote('dots', 2.2); yield* wait(2.2); }
         kam.eyes = 'blij'; emote(rnd() < .5 ? 'heart' : '!', 1.6); yield* wait(1.8); kam.eyes = '';
         yield* walkTo(0, 70);
+      } },
+      // someone rings: the doorbell camera stands big on the right (display.html, drawBelScreen); Kamiel goes to the left to watch
+      belkijk: { max: 1900, run: function* () {
+        const B = A.bel ? A.bel() : { on: false, mid: 200 };
+        const spot = () => (A.bel ? A.bel().mid : B.mid) - W / 2;
+        kam.eyes = 'groot'; emote('!', 1.4);
+        yield* tween(.3, p => { kam.y = Math.sin(p * Math.PI) * 40; }); kam.y = 0;
+        yield* walkTo(spot(), 170, 13); kam.face = 1; kam.eyes = ''; kam.head = .06;
+        const dogs = A.doorPets ? A.doorPets() : false;
+        let a = null, b = null;
+        if (dogs) {   // the dogs hear it too: they come and bark at the screen
+          a = pet('wifi', -1); b = pet('snoet', -1);
+          const bark = function* (p, n, h) { for (let k = 0; k < n; k++) { yield* petJump(p, h, .26); emote('burst', .45, p); yield* wait(.22); } };
+          yield* par(
+            (function* () { yield* petTo(a, W / 2 + spot() + 70, PET.wifi.run * 1.6); a.face = 1; yield* bark(a, 4, 14); hold(a, 'sit'); })(),
+            (function* () { yield* wait(.4); yield* petTo(b, W / 2 + spot() - 60, PET.snoet.run * 1.6); b.face = 1; yield* bark(b, 5, 11); hold(b, 'sit'); })());
+        }
+        // watching, now and then a little something, until the screen goes away
+        let n = 0;
+        while (A.bel && A.bel().on) {
+          yield* wait(.5); n++;
+          if (n % 7 === 0) { const r0 = rnd();
+            if (r0 < .3) { kam.head = .14; emote('?', 1.6); yield* wait(1.6); kam.head = .06; }
+            else if (r0 < .5) { yield* tween(1.5, p => { kam.head = .06 + Math.sin(p * 12) * .05; }); kam.head = .06; }
+            else if (r0 < .65) { kam.eyes = 'groot'; yield* wait(1.2); kam.eyes = ''; }
+            else if (r0 < .8 && a) { hold(a, null); yield* petJump(a, 10, .26); emote('burst', .45, a); hold(a, 'sit'); }
+            else emote('dots', 1.6);
+          }
+        }
+        kam.head = 0;
+        if (a) { hold(a, null); hold(b, null); yield* par(petLeave(a, -1, PET.wifi.run), (function* () { yield* wait(.3); yield* petLeave(b, -1, PET.snoet.run); })()); }
+        yield* walkTo(0, 90);
       } },
       // the front door opened while nobody was home: Wifi and Snoet race to the left (the door) and bark, then wait there
       deurblaf: { run: function* () {
@@ -3576,6 +3613,8 @@
       itemOff: (it, layer, sx, y, w, h) => cur && cur.itemOff ? cur.itemOff(it, layer, sx, y, w, h) : null,
       cloudOff: (cl, x, y, w, h) => cur && cur.cloudOff ? cur.cloudOff(cl, x, y, w, h) : null,
       hideWorld: () => !!(cur && cur.hide),
+      // stop what's running now (except the listed ones), e.g. for the doorbell
+      abort: (keep) => { if (cur && !(keep || []).includes(cur.id)) finish(); },
       // the front door: a gust of wind blows Heidi's crown off her head (only when she is here with it on)
       gust: () => {
         if (!cur) return;
